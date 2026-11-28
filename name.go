@@ -27,7 +27,8 @@ const ReservedPrefix = ".depot-"
 // error wrapping ErrInvalidName if not. Every backend calls it first.
 //
 // A name is one or more segments separated by '/'. A segment consists of
-// the characters A–Z, a–z, 0–9, '.', '_' and '-', is not "." or "..", does
+// the characters A–Z, a–z, 0–9, '.', '_' and '-', does not end with '.'
+// (so it is never "." or ".."; some file systems drop a trailing dot), does
 // not start with ReservedPrefix and is at most MaxSegmentLength bytes. So a
 // name has no leading or trailing '/', no "//", no spaces and no other
 // characters, and at most MaxNameLength bytes.
@@ -95,6 +96,10 @@ func validSegment(name, seg string) error {
 		return invalid(name, "empty segment")
 	case seg == "." || seg == "..":
 		return invalid(name, "segment "+seg)
+	case seg[len(seg)-1] == '.':
+		// Windows and SMB shares drop a trailing dot: "a." would be
+		// stored as "a".
+		return invalid(name, "segment ends with '.'")
 	case len(seg) > MaxSegmentLength:
 		return invalid(name, fmt.Sprintf("segment longer than %d bytes", MaxSegmentLength))
 	case strings.HasPrefix(seg, ReservedPrefix):

@@ -178,7 +178,7 @@ func short(b []byte) string {
 }
 
 var invalidNames = []string{
-	"", "/", "/a", "a/", "a//b", ".", "..", "a/./b", "a/../b", "../a",
+	"", "/", "/a", "a/", "a//b", ".", "..", "a/./b", "a/../b", "../a", "a.", "a./b",
 	"a b", "a\\b", "a\x00b", "ä", "a:b", "a*b", "a?b", "~a", "a\nb",
 	".depot-tmp", "a/.depot-x", strings.Repeat("a", depot.MaxSegmentLength+1),
 	strings.Repeat("abcdefg/", depot.MaxNameLength/8) + "x",
@@ -218,7 +218,7 @@ func testValidNames(t *testing.T, s depot.Store) {
 	seg := strings.Repeat("s", depot.MaxSegmentLength)
 	long := strings.Repeat("x", 150)
 	valid := []string{
-		"a", "A-b_c.d", "x/y/z", "..a", "a..b", ".hidden", "a.", "-", "_",
+		"a", "A-b_c.d", "x/y/z", "..a", "a..b", ".hidden", "-", "_",
 		"0", "dir.d/file", "UPPER/lower", seg,
 		// Close to MaxNameLength.
 		strings.Join([]string{long, long, long, long, strings.Repeat("y", 160)}, "/"),
