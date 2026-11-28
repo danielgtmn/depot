@@ -4,6 +4,7 @@
 |---|---|---|---|
 | `local` | a local directory | checked, not kept | no |
 | `s3` | an S3 bucket | kept (ETag from the service) | yes |
+| `sftp` | an SFTP server (Storage Box, OpenSSH) | checked, not kept | no |
 
 ## local
 
@@ -57,3 +58,35 @@ if p, ok := store.(depot.Presigner); ok {
 ```
 
 For `PresignPut` with a ContentType, the uploader must send exactly that `Content-Type` header. Metadata cannot be presigned. Anyone holding the URL can use it until it expires, so treat it like a password.
+## sftp
+
+```go
+store, err := sftp.New(ctx, sftp.Config{
+	Addr:     "u12345.your-storagebox.de:23",
+	User:     "u12345-sub1",
+	Password: os.Getenv("STORAGEBOX_PASSWORD"), // or PrivateKey (+ PrivateKeyPassphrase)
+	HostKeys: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…"},
+	Root:     "backups/panel", // must exist
+})
+defer store.Close()
+```
+
+- **The host key is required.** There is no "accept any key" option. Only the key types in `HostKeys` are offered in the handshake, so the server presents one you know. Lines from `known_hosts` or `ssh-keyscan` (with the host in front) work as they are.
+- depot has its own small SFTP version 3 client on `golang.org/x/crypto/ssh`. `New` connects and checks that `Root` is a directory; a broken connection is replaced on the next call. Reads and writes keep many requests in flight, so latency matters less.
+- Put writes `.depot-tmp-…` next to the target and renames it into place. With the `posix-rename@openssh.com` extension (OpenSSH, Storage Boxes) the rename replaces the old file atomically. Servers without it get remove-then-rename: never half a file, but for a moment no file.
+- PutNew uses the plain SFTP rename, which refuses to replace an existing file, so exactly one of several racers wins.
+- As with `local`: `a` and `a/b` cannot both exist, ContentType and Metadata are checked and dropped, Delete removes directories that became empty (up to `Root`). Temporary files from a crashed Put stay behind; List ignores them.
+
+### Hetzner Storage Box
+
+- SFTP is on **port 23** (port 22 is the restricted shell with SFTP too, but 23 is the documented one).
+- Use a **sub-account** per app or server, limited to its own directory: a leaked password then reaches only that directory. Enable SSH support for it in the Storage Box settings.
+- Get the host keys and **check them** before trusting them:
+
+  ```sh
+  ssh-keyscan -p 23 u12345.your-storagebox.de 2>/dev/null
+  ssh-keyscan -p 23 u12345.your-storagebox.de 2>/dev/null | ssh-keygen -lf -
+  ```
+
+  Compare the SHA256 fingerprints with the ones Hetzner publishes in its Storage Box documentation, then put the lines into `HostKeys` (all of them is fine).
+- Key authentication: add the public key to the Storage Box (`.ssh/authorized_keys` of the account, in OpenSSH format) and pass the private key as `PrivateKey`.

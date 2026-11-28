@@ -21,6 +21,8 @@ name.go                ValidName, ValidPrefix, CheckPutOptions: the shared rules
 internal/blobio/       Exact (size check), WithContext, Range: reader helpers
 local/                 the local backend (os.Root, temp file + rename/link)
 s3/                    the S3 backend: own SigV4 signer, client with retries, multipart
+sftp/                  the SFTP backend: own SFTP v3 client (packet.go parsers, client.go
+                       pipelining) on golang.org/x/crypto/ssh
 storetest/             the conformance suite every backend runs
 *_test.go              tests, FuzzValidName, examples (shown on pkg.go.dev)
 wiki/                  documentation (synced to the GitHub wiki)
@@ -61,7 +63,7 @@ make test            # go vet + go test -race (s3/sftp suites skip)
 make test-services   # the same with MinIO and an SFTP server (what CI runs)
 make fuzz            # every fuzz target for a minute (FUZZTIME=5m)
 make lint            # shellcheck, script tests, actionlint
-go test -tags live -run Live ./s3/   # against a real provider, DEPOT_LIVE_S3_* env
+go test -tags live -run Live ./s3/ ./sftp/   # real providers, DEPOT_LIVE_* env
 ```
 
 ## Done means tested

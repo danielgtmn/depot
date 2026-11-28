@@ -37,6 +37,7 @@ err = store.List(ctx, "snapshots/", func(i depot.Info) error { … })
 |---|---|---|
 | `local` | a directory | `os.Root`, nothing outside the directory; for tests and USB disks |
 | `s3` | an S3 bucket | AWS, Hetzner Object Storage, Backblaze B2, MinIO; multipart for large blobs; presigned URLs |
+| `sftp` | an SFTP server | Hetzner Storage Box (port 23), OpenSSH; host key required |
 
 ## Not included
 
