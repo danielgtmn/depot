@@ -44,6 +44,9 @@ const (
 	DefaultPartSize = 16 << 20
 	MinPartSize     = 5 << 20
 	maxParts        = 10000
+
+	// DefaultConcurrency is the default for Config.Concurrency.
+	DefaultConcurrency = 4
 )
 
 // Config describes a bucket and the credentials for it.
@@ -79,8 +82,14 @@ type Config struct {
 
 	// PartSize is the size of the parts of multipart uploads, and the
 	// largest blob sent in a single request. Default DefaultPartSize,
-	// at least MinPartSize. Each running Put holds one part in memory.
+	// at least MinPartSize.
 	PartSize int64
+	// Concurrency is how many parts of one multipart upload are sent at
+	// the same time. Default DefaultConcurrency; 1 sends them one after
+	// another. Each part in flight is held in memory, so a large Put uses
+	// up to Concurrency × PartSize bytes (64 MiB by default), and a Put
+	// of a blob up to PartSize uses PartSize at most.
+	Concurrency int
 	// MaxAttempts is how often a request is tried when the service fails
 	// with a server error, throttling or a network error. Default 5.
 	MaxAttempts int
@@ -93,9 +102,9 @@ type Config struct {
 // String shows the configuration without the secret key and session
 // token, so a Config can be logged.
 func (c Config) String() string {
-	return fmt.Sprintf("s3.Config{Endpoint: %q, Region: %q, Bucket: %q, PathStyle: %t, Prefix: %q, AccessKeyID: %q, SecretAccessKey: %s, SessionToken: %s, PartSize: %d, MaxAttempts: %d}",
+	return fmt.Sprintf("s3.Config{Endpoint: %q, Region: %q, Bucket: %q, PathStyle: %t, Prefix: %q, AccessKeyID: %q, SecretAccessKey: %s, SessionToken: %s, PartSize: %d, Concurrency: %d, MaxAttempts: %d}",
 		c.Endpoint, c.Region, c.Bucket, c.PathStyle, c.Prefix, c.AccessKeyID,
-		redact(c.SecretAccessKey), redact(c.SessionToken), c.PartSize, c.MaxAttempts)
+		redact(c.SecretAccessKey), redact(c.SessionToken), c.PartSize, c.Concurrency, c.MaxAttempts)
 }
 
 // GoString is String, so %#v redacts too.
@@ -117,6 +126,7 @@ type Store struct {
 	signer    signer
 	client    *http.Client
 	partSize  int64
+	conc      int
 	attempts  int
 	now       func() time.Time
 	sleep     func(context.Context, time.Duration) error
@@ -169,6 +179,13 @@ func New(cfg Config) (*Store, error) {
 	if partSize < MinPartSize {
 		return nil, fmt.Errorf("s3: PartSize must be at least %d", MinPartSize)
 	}
+	conc := cfg.Concurrency
+	if conc == 0 {
+		conc = DefaultConcurrency
+	}
+	if conc < 0 {
+		return nil, errors.New("s3: Concurrency must not be negative")
+	}
 	attempts := cfg.MaxAttempts
 	if attempts <= 0 {
 		attempts = 5
@@ -191,6 +208,7 @@ func New(cfg Config) (*Store, error) {
 		},
 		client:   client,
 		partSize: partSize,
+		conc:     conc,
 		attempts: attempts,
 		now:      time.Now,
 		sleep:    sleepCtx,
