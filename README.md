@@ -37,7 +37,7 @@ err = store.List(ctx, "snapshots/", func(i depot.Info) error { … })
 | Package | Stores in | Notes |
 |---|---|---|
 | `local` | a directory | `os.Root`, nothing outside the directory; for tests and USB disks |
-| `s3` | an S3 bucket | Amazon S3 and S3-compatible services (R2, B2, MinIO, …); multipart for large blobs; presigned URLs |
+| `s3` | an S3 bucket | Amazon S3 and S3-compatible services (R2, B2, MinIO, …); multipart for large blobs; presigned URLs; batch deletes |
 | `sftp` | an SFTP server | OpenSSH and compatible servers; host key required |
 
 ## Not included

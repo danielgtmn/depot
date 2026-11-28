@@ -2,6 +2,7 @@ package s3
 
 import (
 	"crypto/md5"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/xml"
 	"fmt"
@@ -24,6 +25,11 @@ type fakeS3 struct {
 	uploads map[string]map[int][]byte // upload id → part number → data
 	nextID  int
 	counts  map[string]int // "PUT", "HEAD", "PART", "COMPLETE", ...
+	// deleteFail maps keys to the error code DeleteObjects reports for
+	// them instead of deleting them.
+	deleteFail map[string]string
+	// batches has the number of keys of every DeleteObjects request.
+	batches []int
 
 	// before runs first for every request, with its kind; returning true
 	// means it has answered the request.
@@ -197,6 +203,33 @@ func (f *fakeS3) handle(kind, key string, r *http.Request, body []byte) (int, ma
 	case "ABORT":
 		delete(f.uploads, q.Get("uploadId"))
 		return 204, nil, ""
+	case "DELETEMANY":
+		sum := md5.Sum(body)
+		if r.Header.Get("Content-Md5") != base64.StdEncoding.EncodeToString(sum[:]) {
+			return 400, nil, errorXML("InvalidDigest")
+		}
+		var doc struct {
+			Quiet   bool
+			Objects []struct{ Key string } `xml:"Object"`
+		}
+		if err := xml.Unmarshal(body, &doc); err != nil || len(doc.Objects) > 1000 {
+			return 400, nil, errorXML("MalformedXML")
+		}
+		if !doc.Quiet {
+			f.t.Error("DeleteObjects without Quiet")
+		}
+		f.batches = append(f.batches, len(doc.Objects))
+		var resp strings.Builder
+		resp.WriteString(`<DeleteResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">`)
+		for _, o := range doc.Objects {
+			if code, ok := f.deleteFail[o.Key]; ok {
+				resp.WriteString("<Error><Key>" + o.Key + "</Key><Code>" + code + "</Code><Message>refused</Message></Error>")
+				continue
+			}
+			delete(f.objects, o.Key)
+		}
+		resp.WriteString("</DeleteResult>")
+		return 200, nil, resp.String()
 	}
 	return 501, nil, errorXML("NotImplemented")
 }

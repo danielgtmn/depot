@@ -63,3 +63,25 @@ func ExampleStore_putNew() {
 	// <nil>
 	// true
 }
+
+func ExampleDeleteMany() {
+	dir, _ := os.MkdirTemp("", "depot-example")
+	defer os.RemoveAll(dir)
+	store, _ := local.New(dir)
+	ctx := context.Background()
+	for _, name := range []string{"chunks/a", "chunks/b", "keep"} {
+		store.Put(ctx, name, strings.NewReader(name), int64(len(name)), nil)
+	}
+
+	// One request per 1000 names on s3, one Delete per name elsewhere.
+	// Missing names are fine.
+	if err := depot.DeleteMany(ctx, store, []string{"chunks/a", "chunks/b", "chunks/c"}); err != nil {
+		fmt.Println(err)
+		return
+	}
+	store.List(ctx, "", func(i depot.Info) error {
+		fmt.Println(i.Name)
+		return nil
+	})
+	// Output: keep
+}
