@@ -30,6 +30,9 @@ storetest/             the conformance suite every backend runs
 wiki/                  documentation (synced to the GitHub wiki)
 scripts/               commit-type.sh (Conventional Commits check) and its test,
                        test-services.sh (MinIO, an SFTP server and Azurite for the tests)
+.okf/                  knowledge bundle (Open Knowledge Format): API, backends,
+                       decisions, open gaps, for people and agents
+.claude/skills/        the OKF skills (okf, validate, visualize), vendored unchanged
 ```
 
 ## Rules that are easy to break
@@ -87,6 +90,10 @@ there. If something could not be tested end to end, say so explicitly.
   `test:`, `build:`, optional scope and `!`). The `commits` check enforces it.
 - Update the wiki (and README where it covers the same) in the same PR as
   the behaviour it describes.
+- Keep `.okf/` in step the same way: when a change affects a concept there,
+  update it and `log.md` in the same PR, then check the bundle with
+  `uv run .claude/skills/validate/scripts/okf_validate.py .okf --strict`.
+  The bundle is public: cite code, wiki, commits or issues, nothing internal.
 - **Releases are made by hand from `main`:** run the Release workflow
   (`gh workflow run release.yml --ref main`). It tags the next version
   computed from the commits (`fix:` patch, `feat:` minor, `!` major) and
