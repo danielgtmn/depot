@@ -29,6 +29,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -144,10 +145,13 @@ func (s *Store) createTemp(dir string) (string, *os.File, error) {
 	rand.Read(b[:])
 	tmp := path.Join(dir, depot.ReservedPrefix+"tmp-"+hex.EncodeToString(b[:]))
 	var err error
-	for range 10 {
+	for attempt := range 50 {
+		if attempt > 0 {
+			runtime.Gosched() // let the concurrent Delete finish
+		}
 		if dir != "." {
 			if err = s.root.MkdirAll(osPath(dir), 0o755); err != nil {
-				if errors.Is(err, fs.ErrNotExist) {
+				if dirVanished(err) {
 					continue
 				}
 				return "", nil, fmt.Errorf("local: create directory for %q: %w", dir, err)
@@ -158,11 +162,20 @@ func (s *Store) createTemp(dir string) (string, *os.File, error) {
 		if err == nil {
 			return tmp, f, nil
 		}
-		if !errors.Is(err, fs.ErrNotExist) {
+		if !dirVanished(err) {
 			break
 		}
 	}
 	return "", nil, fmt.Errorf("local: create temporary file in %q: %w", dir, err)
+}
+
+// dirVanished reports whether err is what creating something in a
+// directory gives when a concurrent Delete removed that directory (it had
+// just become empty) in between: ENOENT on Linux; on macOS also EINVAL, or
+// EEXIST from MkdirAll racing with the removal (#23). The caller re-creates
+// the directory and tries again, a bounded number of times.
+func dirVanished(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrExist) || errors.Is(err, syscall.EINVAL)
 }
 
 // syncDir makes a rename durable where the platform supports syncing a
