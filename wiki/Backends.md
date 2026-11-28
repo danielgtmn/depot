@@ -4,7 +4,7 @@
 |---|---|---|---|
 | `local` | a local directory | checked, not kept | no |
 | `s3` | an S3 bucket | kept (ETag from the service) | yes |
-| `sftp` | an SFTP server (Storage Box, OpenSSH) | checked, not kept | no |
+| `sftp` | any SFTP server (OpenSSH, NAS, hosted storage) | checked, not kept | no |
 
 ## local
 
@@ -23,26 +23,30 @@ defer store.Close()
 
 ```go
 store, err := s3.New(s3.Config{
-	Endpoint:        "https://fsn1.your-objectstorage.com",
-	Region:          "fsn1",
+	Endpoint:        "https://s3.example.com", // empty for Amazon S3
+	Region:          "eu-central-1",
 	Bucket:          "my-backups",
 	AccessKeyID:     os.Getenv("S3_ACCESS_KEY"),
 	SecretAccessKey: os.Getenv("S3_SECRET_KEY"),
 })
 ```
 
+Any service that speaks the S3 API works. Settings for some of them (from their documentation; only MinIO runs in depot's CI):
+
 | Provider | Endpoint | Region | PathStyle |
 |---|---|---|---|
 | Amazon S3 | empty (`https://s3.<region>.amazonaws.com`) | e.g. `eu-central-1` | no |
-| Hetzner Object Storage | `https://fsn1.your-objectstorage.com` (or `nbg1`, `hel1`) | `fsn1` (the location) | no |
+| Cloudflare R2 | `https://<account-id>.r2.cloudflarestorage.com` | `auto` | no |
 | Backblaze B2 | `https://s3.<region>.backblazeb2.com` | e.g. `eu-central-003` | no |
-| MinIO | `http://localhost:9000` | `us-east-1` (or as configured) | yes |
+| Hetzner Object Storage | `https://<location>.your-objectstorage.com` | the location, e.g. `fsn1` | no |
+| MinIO, Garage, Ceph RGW (self-hosted) | your server, e.g. `http://localhost:9000` | as configured (often `us-east-1`) | usually yes |
+| others | the provider's S3 endpoint | as documented | as documented |
 
 - `New` does not contact the service. Wrong credentials or a missing bucket show on the first call (as `*s3.Error` with the service's code, such as `AccessDenied` or `NoSuchBucket`).
 - `Prefix` puts every name below `<Prefix>/`, so several apps can share a bucket. Give the credentials access to that prefix only, where the provider allows it.
 - Blobs up to `PartSize` (default 16 MiB) go in one request, larger ones as a multipart upload, which only becomes visible when complete. Parts are uploaded one after another; each running Put holds one part in memory. With `depot.UnknownSize` a blob can have at most 10000 parts (about 160 GB at the default part size): pass the size for larger blobs. A failed upload is aborted, so no parts are left to pay for. Set a lifecycle rule "abort incomplete multipart uploads after 1 day" on the bucket anyway, for uploads cut off by a crash.
 - Server errors (5xx), throttling and network errors are retried up to `MaxAttempts` (default 5) with exponential backoff, honouring `Retry-After` and the context.
-- `PutNew` sends `If-None-Match: *`. AWS supports it since 2024, and MinIO does (tested in CI). Whether Hetzner and B2 honour it has not been verified yet: a service that ignores the header overwrites instead. Before relying on PutNew for locks with a provider, run the live tests against it (see [[Development|Development]]); they include concurrent PutNew racers.
+- `PutNew` sends `If-None-Match: *`. AWS supports it since 2024, and MinIO does (tested in CI); for other services it is not verified. A service that ignores the header overwrites instead. Before relying on PutNew for locks with a provider, run the live tests against it (see [[Development|Development]]); they include concurrent PutNew racers.
 - If the response to a PutNew is lost and the request is retried, the retry can report `ErrExists` for the blob the first attempt stored. Locks should hold an owner id, so an app can recognise its own lock.
 - `Stat` returns ContentType, Metadata and ETag. Stat of a name in a missing bucket also reports `ErrNotFound` (a HEAD response has no body to tell them apart); Get reports `NoSuchBucket`.
 - Bucket names with dots need `PathStyle` over https, since the TLS certificate does not cover `a.b.host`.
@@ -62,31 +66,31 @@ For `PresignPut` with a ContentType, the uploader must send exactly that `Conten
 
 ```go
 store, err := sftp.New(ctx, sftp.Config{
-	Addr:     "u12345.your-storagebox.de:23",
-	User:     "u12345-sub1",
-	Password: os.Getenv("STORAGEBOX_PASSWORD"), // or PrivateKey (+ PrivateKeyPassphrase)
-	HostKeys: []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…"},
-	Root:     "backups/panel", // must exist
+	Addr:       "backup.example.com:22",
+	User:       "backup",
+	PrivateKey: key, // PEM; or Password
+	HostKeys:   []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA…"},
+	Root:       "backups/app", // must exist
 })
 defer store.Close()
 ```
 
 - **The host key is required.** There is no "accept any key" option. Only the key types in `HostKeys` are offered in the handshake, so the server presents one you know. Lines from `known_hosts` or `ssh-keyscan` (with the host in front) work as they are.
 - depot has its own small SFTP version 3 client on `golang.org/x/crypto/ssh`. `New` connects and checks that `Root` is a directory; a broken connection is replaced on the next call. Reads and writes keep many requests in flight, so latency matters less.
-- Put writes `.depot-tmp-…` next to the target and renames it into place. With the `posix-rename@openssh.com` extension (OpenSSH, Storage Boxes) the rename replaces the old file atomically. Servers without it get remove-then-rename: never half a file, but for a moment no file.
+- Put writes `.depot-tmp-…` next to the target and renames it into place. With the `posix-rename@openssh.com` extension (OpenSSH and most servers built on it) the rename replaces the old file atomically. Servers without it get remove-then-rename: never half a file, but for a moment no file.
 - PutNew uses the plain SFTP rename, which refuses to replace an existing file, so exactly one of several racers wins.
 - As with `local`: `a` and `a/b` cannot both exist, ContentType and Metadata are checked and dropped, Delete removes directories that became empty (up to `Root`). Temporary files from a crashed Put stay behind; List ignores them.
 
-### Hetzner Storage Box
+### Setting up access
 
-- SFTP is on **port 23** (port 22 is the restricted shell with SFTP too, but 23 is the documented one).
-- Use a **sub-account** per app or server, limited to its own directory: a leaked password then reaches only that directory. Enable SSH support for it in the Storage Box settings.
+- Give each app its own account, limited to its own directory (a chroot, a NAS share or a provider's sub-account), so a leaked credential reaches only that directory. Prefer keys to passwords.
 - Get the host keys and **check them** before trusting them:
 
   ```sh
-  ssh-keyscan -p 23 u12345.your-storagebox.de 2>/dev/null
-  ssh-keyscan -p 23 u12345.your-storagebox.de 2>/dev/null | ssh-keygen -lf -
+  ssh-keyscan -p 22 backup.example.com 2>/dev/null                    # the lines for HostKeys
+  ssh-keyscan -p 22 backup.example.com 2>/dev/null | ssh-keygen -lf -  # their fingerprints
   ```
 
-  Compare the SHA256 fingerprints with the ones Hetzner publishes in its Storage Box documentation, then put the lines into `HostKeys` (all of them is fine).
-- Key authentication: add the public key to the Storage Box (`.ssh/authorized_keys` of the account, in OpenSSH format) and pass the private key as `PrivateKey`.
+  Compare the SHA256 fingerprints with ones you got another way: from the server itself (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) or from the provider's documentation. Then put the lines into `HostKeys` (all of them is fine).
+- Hosted storage often uses another port, for example port 23 on a Hetzner Storage Box. Check the provider's documentation.
+

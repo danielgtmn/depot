@@ -11,7 +11,7 @@ import (
 func TestValidName(t *testing.T) {
 	seg := strings.Repeat("a", depot.MaxSegmentLength)
 	for _, name := range []string{
-		"a", "a/b", "A-z_0.9", "..a", "a..", ".x", "x.", "-", "_", "a/b/c/d",
+		"a", "a/b", "A-z_0.9", "..a", "a..b", ".x", "-", "_", "a/b/c/d",
 		seg, seg + "/" + seg, ".depot", "x.depot-", "depot-x",
 		strings.Repeat("ab/", 255) + "abc", // 768 bytes
 	} {
@@ -23,6 +23,7 @@ func TestValidName(t *testing.T) {
 		"", "/", "/a", "a/", "a//b", ".", "..", "./a", "a/.", "a/../b",
 		"a b", "a\tb", "a\\b", "ä", "a\x00", "a:b", "a+b", "a%2Fb",
 		".depot-", ".depot-tmp-1", "a/.depot-x/b", seg + "a",
+		"a.", "x..", "a./b", "a/b.", "...",
 		strings.Repeat("ab/", 255) + "abcd", // 769 bytes
 	} {
 		err := depot.ValidName(name)
@@ -97,7 +98,7 @@ func FuzzValidName(f *testing.F) {
 			t.Fatalf("accepted %q", name)
 		}
 		for seg := range strings.SplitSeq(name, "/") {
-			if seg == "" || seg == "." || seg == ".." || len(seg) > depot.MaxSegmentLength ||
+			if seg == "" || seg[len(seg)-1] == '.' || len(seg) > depot.MaxSegmentLength ||
 				strings.HasPrefix(seg, depot.ReservedPrefix) {
 				t.Fatalf("accepted %q with segment %q", name, seg)
 			}

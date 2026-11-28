@@ -27,7 +27,7 @@ body:
     id: backend
     attributes:
       label: Backend
-      description: local, s3 (which provider, e.g. AWS, Hetzner, B2, MinIO) or sftp (which server, e.g. Hetzner Storage Box, OpenSSH).
-      placeholder: s3 with Hetzner Object Storage
+      description: local, s3 (which provider, e.g. AWS, R2, B2, MinIO) or sftp (which server, e.g. OpenSSH, a NAS, a hosted service).
+      placeholder: s3 with MinIO
     validations:
       required: true

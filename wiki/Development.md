@@ -15,7 +15,7 @@
 | `make fuzz` | every fuzz target for a minute (`FUZZTIME=5m` for longer) |
 | `make lint` | shellcheck, the commit message check's tests, actionlint |
 
-CI runs `make test-services`, 30 seconds of each fuzz target, and checks that the module depends on nothing but `golang.org/x/crypto`.
+CI runs `make test-services`, checks that `go.mod` is tidy, runs the tests on Windows (core and `local`; the s3 and sftp suites need the Linux servers), 30 seconds of each fuzz target, and checks that the module depends on nothing but `golang.org/x/crypto`.
 
 ## Tests
 

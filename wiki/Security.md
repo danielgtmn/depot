@@ -12,5 +12,5 @@
 
 - **Encryption.** depot stores the bytes it gets. For backups on someone else's storage, encrypt in the app first; depot never sees a key.
 - **What gets stored.** Size limits, file types and permissions for user uploads belong to the app.
-- **Credentials.** Give the store credentials that only reach what it needs: one bucket, or one sub-account of a Storage Box.
+- **Credentials.** Give the store credentials that only reach what it needs: one bucket or prefix, or one SFTP account limited to its own directory.
 - **https.** An S3 `Endpoint` with `http://` sends the data unencrypted. Use it only for a local test server.
