@@ -382,11 +382,29 @@ func (s *Store) retry(ctx context.Context, fn func(c *conn) error) error {
 	}
 	err = fn(c)
 	if err != nil && errors.Is(err, errConnLost) && ctx.Err() == nil {
+		s.forget(c)
 		if c, err2 := s.conn(ctx); err2 == nil {
 			return fn(c)
 		}
 	}
 	return err
+}
+
+// forget is called when an operation on c found its session gone. If the
+// whole SSH connection is gone, the pool is dropped, so the next call dials
+// anew: noticing the loss takes each session (and the pool) a moment, and
+// until then conn could hand out another dying session. If only this
+// session died, pick replaces it.
+func (s *Store) forget(c *conn) {
+	if _, _, err := c.ssh.SendRequest("keepalive@openssh.com", true, nil); err == nil {
+		return // the connection is fine
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.p != nil && s.p.ssh == c.ssh {
+		s.p.close()
+		s.p = nil
+	}
 }
 
 func (s *Store) path(name string) string { return path.Join(s.root, name) }
