@@ -1,6 +1,6 @@
 //go:build live
 
-// Tests against a real SFTP server, such as a Hetzner Storage Box:
+// Tests against a real SFTP server (a NAS, a hosted storage service, …):
 //
 //	DEPOT_LIVE_SFTP_ADDR=u12345.your-storagebox.de:23 \
 //	DEPOT_LIVE_SFTP_USER=u12345-sub1 \

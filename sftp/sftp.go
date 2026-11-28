@@ -1,5 +1,5 @@
-// Package sftp is a depot.Store on an SFTP server, such as a Hetzner
-// Storage Box or any OpenSSH server.
+// Package sftp is a depot.Store on an SFTP server: OpenSSH or a compatible
+// server, such as a NAS or a hosted storage service.
 //
 // It has its own small SFTP version 3 client on golang.org/x/crypto/ssh,
 // with only the operations depot needs. The server's host key must be
@@ -8,7 +8,7 @@
 // Blobs are files below Config.Root: the name "a/b/c" is the file
 // Root/a/b/c. Put writes a temporary file next to the target (named with
 // depot.ReservedPrefix) and renames it into place. Where the server offers
-// the posix-rename@openssh.com extension (OpenSSH, Hetzner Storage Boxes)
+// the posix-rename@openssh.com extension (OpenSSH and most servers built on it)
 // the rename replaces the old file atomically; elsewhere Put removes the
 // old file first, so for a moment the name is missing (never half-written).
 // PutNew must never replace an existing file. Where the server offers the
@@ -54,8 +54,8 @@ import (
 // Config says where and how to connect. Password, PrivateKey and
 // PrivateKeyPassphrase are secret; String and GoString redact them.
 type Config struct {
-	// Addr is host:port, or just a host for port 22. Hetzner Storage Boxes
-	// use port 23 for SFTP: "u12345.your-storagebox.de:23".
+	// Addr is host:port, or just a host for port 22. Hosted storage
+	// sometimes uses another port, such as "backup.example.com:23".
 	Addr string
 	// User is the SSH user name.
 	User string
@@ -77,7 +77,8 @@ type Config struct {
 	// directory. It must exist, and be at most depot.MaxPrefixLength
 	// bytes long.
 	Root string
-	// Timeout limits connecting and the SSH handshake. Zero means 30
+	// Timeout limits connecting, the SSH handshake and opening each SFTP
+	// session (also when a session is replaced later). Zero means 30
 	// seconds.
 	Timeout time.Duration
 	// Sessions is the number of SFTP sessions (channels on the one SSH
@@ -364,7 +365,7 @@ func (s *Store) dial(ctx context.Context) (*pool, error) {
 	}
 	nc.SetDeadline(time.Time{})
 	client := ssh.NewClient(sc, chans, reqs)
-	p, err := newPool(client, s.sessions)
+	p, err := newPool(client, s.sessions, s.dialTO)
 	if err != nil {
 		client.Close()
 		return nil, err

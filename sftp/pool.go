@@ -2,6 +2,7 @@ package sftp
 
 import (
 	"sync"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -16,21 +17,22 @@ type pool struct {
 	conns []*conn
 	next  int           // where pick starts looking, so ties rotate
 	lost  chan struct{} // closed when the SSH connection ends
+	open  time.Duration // limit for opening a session (openConn)
 }
 
 // newPool opens up to n sessions on client. Servers may allow fewer
 // sessions per connection than asked for (OpenSSH: MaxSessions, 10 by
 // default); the pool then keeps the ones it got. It fails only if not even
-// one session opens.
-func newPool(client *ssh.Client, n int) (*pool, error) {
+// one session opens. Opening a session may take at most open.
+func newPool(client *ssh.Client, n int, open time.Duration) (*pool, error) {
 	conns := make([]*conn, n)
 	errs := make([]error, n)
 	var wg sync.WaitGroup
 	for i := range n {
-		wg.Go(func() { conns[i], errs[i] = newConn(client) })
+		wg.Go(func() { conns[i], errs[i] = openConn(client, open) })
 	}
 	wg.Wait()
-	p := &pool{ssh: client, lost: make(chan struct{})}
+	p := &pool{ssh: client, lost: make(chan struct{}), open: open}
 	for i, c := range conns {
 		if errs[i] == nil {
 			p.conns = append(p.conns, c)
@@ -64,7 +66,7 @@ func (p *pool) pick() (*conn, error) {
 	live := p.conns[:0]
 	for _, c := range p.conns {
 		if c.dead() {
-			nc, err := newConn(p.ssh)
+			nc, err := openConn(p.ssh, p.open)
 			if err != nil {
 				lastErr = err
 				continue
