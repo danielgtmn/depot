@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/danielgtmn/depot"
 	"github.com/danielgtmn/depot/local"
@@ -88,5 +89,65 @@ func TestListSkipsForeignFiles(t *testing.T) {
 	}
 	if !slices.Equal(names, []string{"ok"}) {
 		t.Errorf("List = %q, want [ok]", names)
+	}
+}
+
+// RemoveTemp deletes old temporary files and the directories they leave
+// empty, and nothing else.
+func TestRemoveTemp(t *testing.T) {
+	s, dir := newStore(t)
+	old := time.Now().Add(-2 * time.Hour)
+	file := func(p string, mtime time.Time) {
+		t.Helper()
+		full := filepath.Join(dir, filepath.FromSlash(p))
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(full, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := depot.ReservedPrefix
+	gone := []string{r + "tmp-old", "x/y/" + r + "tmp-old"}
+	kept := []string{
+		"blob", "d/blob", // blobs, old ones too
+		"d/" + r + "tmp-fresh",                   // a running Put
+		".hidden", "with space", "a" + r + "tmp", // foreign files
+		"d/" + r + "dir/" + r + "tmp-old", // inside a directory depot did not make
+	}
+	for _, p := range gone {
+		file(p, old)
+	}
+	for _, p := range kept {
+		file(p, old)
+	}
+	file("d/"+r+"tmp-fresh", time.Now())
+	// A symbolic link to the directory depot did not make: not followed.
+	if err := os.Symlink(filepath.Join("d", r+"dir"), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := s.RemoveTemp(context.Background(), time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != len(gone) {
+		t.Errorf("RemoveTemp removed %d files, want %d", n, len(gone))
+	}
+	for _, p := range gone {
+		if _, err := os.Lstat(filepath.Join(dir, p)); err == nil {
+			t.Errorf("%s was not removed", p)
+		}
+	}
+	for _, p := range kept {
+		if _, err := os.Lstat(filepath.Join(dir, p)); err != nil {
+			t.Errorf("%s was removed: %v", p, err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "x")); err == nil {
+		t.Error("the directories left empty were not removed")
 	}
 }
