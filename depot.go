@@ -21,7 +21,7 @@
 //     ErrInvalidName for a bad one, before any I/O.
 //
 // Extra capabilities are optional interfaces, discovered with a type
-// assertion, such as Presigner.
+// assertion, such as Presigner and TempCleaner.
 package depot
 
 import (
@@ -137,4 +137,25 @@ type Presigner interface {
 	// Content-Type header if opts sets one; metadata is not supported in
 	// presigned uploads and is an error.
 	PresignPut(ctx context.Context, name string, expires time.Duration, opts *PutOptions) (string, error)
+}
+
+// TempCleaner is implemented by backends that write temporary files next
+// to their targets (local, sftp). A Put cut off by a crash or a killed
+// process leaves its temporary file behind. List ignores such files, but
+// they take space until RemoveTemp deletes them. Call it now and then, for
+// example from a retention job:
+//
+//	if tc, ok := store.(depot.TempCleaner); ok {
+//		n, err := tc.RemoveTemp(ctx, 24*time.Hour)
+//	}
+type TempCleaner interface {
+	// RemoveTemp deletes the store's temporary files (names that start
+	// with ReservedPrefix) last modified more than age ago, and returns
+	// how many it deleted. It never deletes anything else, except
+	// directories left empty, as Delete does. A Put still running has a
+	// temporary file too, so age must be well above the longest Put; a
+	// file deleted under a running Put makes that Put fail (nothing
+	// stored, the old blob kept). age must be positive. RemoveTemp walks
+	// the whole store, like List.
+	RemoveTemp(ctx context.Context, age time.Duration) (int, error)
 }

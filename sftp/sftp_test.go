@@ -12,6 +12,7 @@ import (
 	"path"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -304,4 +305,90 @@ func rsaHostKey(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k)))
+}
+
+// RemoveTemp deletes old temporary files and the directories they leave
+// empty, and nothing else.
+func TestRemoveTemp(t *testing.T) {
+	s := newTestStore(t, testConfig(t))
+	ctx := t.Context()
+	c, err := s.conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	file := func(p string, mtime time.Time) {
+		t.Helper()
+		full := s.path(p)
+		if err := s.mkdirAll(ctx, c, path.Dir(full)); err != nil {
+			t.Fatal(err)
+		}
+		h, err := c.open(ctx, full, fxfWrite|fxfCreat|fxfTrunc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.writeAll(ctx, h, strings.NewReader("x")); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.closeHandle(ctx, h); err != nil {
+			t.Fatal(err)
+		}
+		// SSH_FXP_SETSTAT with only the times.
+		const fxpSetstat = 9
+		if err := c.status(ctx, fxpSetstat, func(e *encoder) {
+			e.str(full).u32(attrTime).u32(uint32(mtime.Unix())).u32(uint32(mtime.Unix()))
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := depot.ReservedPrefix
+	gone := []string{r + "tmp-old", "x/y/" + r + "tmp-old"}
+	kept := []string{
+		"blob", "d/blob", // blobs, old ones too
+		".hidden", "with space", "a" + r + "tmp", // foreign files
+		"d/" + r + "dir/" + r + "tmp-old", // inside a directory depot did not make
+	}
+	fresh := "d/" + r + "tmp-fresh" // a running Put
+	for _, p := range append(gone, kept...) {
+		file(p, old)
+	}
+	file(fresh, time.Now())
+	// A symbolic link to the directory depot did not make: not followed.
+	// (OpenSSH takes the target first, against the draft.)
+	const fxpSymlink = 20
+	if err := c.status(ctx, fxpSymlink, func(e *encoder) {
+		e.str("d/" + r + "dir").str(s.path("link"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := s.RemoveTemp(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != len(gone) {
+		t.Errorf("RemoveTemp removed %d files, want %d", n, len(gone))
+	}
+	for _, p := range gone {
+		if _, err := c.lstat(ctx, s.path(p)); err == nil {
+			t.Errorf("%s was not removed", p)
+		}
+	}
+	for _, p := range append(kept, fresh) {
+		if _, err := c.lstat(ctx, s.path(p)); err != nil {
+			t.Errorf("%s was removed: %v", p, err)
+		}
+	}
+	if _, err := c.lstat(ctx, s.path("x")); err == nil {
+		t.Error("the directories left empty were not removed")
+	}
+	// The test cleanup reports temporary files as left behind by Put.
+	for _, p := range []string{fresh, "a" + r + "tmp", "d/" + r + "dir/" + r + "tmp-old"} {
+		if err := c.remove(ctx, s.path(p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.rmdir(ctx, s.path("d/"+r+"dir")); err != nil {
+		t.Fatal(err)
+	}
 }

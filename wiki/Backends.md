@@ -15,7 +15,7 @@ defer store.Close()
 
 - The directory must exist. A missing directory (an unmounted disk) is an error, not a reason to create one somewhere else.
 - Blobs are plain files: `a/b/c` is the file `a/b/c` below the directory. All access goes through `os.Root`, so even symbolic links cannot lead outside.
-- Put writes a temporary file (`.depot-tmp-…`) next to the target, syncs it to disk and renames it into place. A crash can leave such a temporary file behind; List ignores them, and they can be deleted when no Put is running.
+- Put writes a temporary file (`.depot-tmp-…`) next to the target, syncs it to disk and renames it into place. A crash can leave such a temporary file behind; List ignores them, and `RemoveTemp` deletes old ones (see [Temporary files](#temporary-files)).
 - PutNew needs hard links. FAT and exFAT disks have none: format a backup disk with ext4, APFS or NTFS to use locks on it.
 - A name cannot be a blob and a directory at the same time: `a` and `a/b` cannot both exist. On case-insensitive file systems (macOS, Windows) `A` and `a` are the same blob.
 
@@ -93,7 +93,7 @@ defer store.Close()
 - depot has its own small SFTP version 3 client on `golang.org/x/crypto/ssh`. `New` connects and checks that `Root` is a directory; a broken connection is replaced on the next call. Reads and writes keep many requests in flight, so latency matters less.
 - Put writes `.depot-tmp-…` next to the target and renames it into place. With the `posix-rename@openssh.com` extension (OpenSSH and most servers built on it) the rename replaces the old file atomically. Servers without it get remove-then-rename: never half a file, but for a moment no file.
 - PutNew must never replace an existing file, so that exactly one of several racers wins. The SFTP version 3 rename is specified to refuse an existing target, but nothing enforces it: a server that implements it with POSIX `rename(2)` overwrites. So where the server offers the `hardlink@openssh.com` extension (OpenSSH does), PutNew links the temporary file to the target, which fails on any server if the target exists, and then removes the temporary name. Without the extension, or on a server file system without hard links, PutNew falls back to the plain rename. If you rely on PutNew for locks with a server that does not offer `hardlink@openssh.com`, run the live tests against it first (see [[Development|Development]]): they include concurrent PutNew racers.
-- As with `local`: `a` and `a/b` cannot both exist, ContentType and Metadata are checked and dropped, Delete removes directories that became empty (up to `Root`). Temporary files from a crashed Put stay behind; List ignores them.
+- As with `local`: `a` and `a/b` cannot both exist, ContentType and Metadata are checked and dropped, Delete removes directories that became empty (up to `Root`). Temporary files from a crashed Put stay behind; List ignores them, and `RemoveTemp` deletes old ones (see [Temporary files](#temporary-files)).
 
 ### Setting up access
 
@@ -108,3 +108,14 @@ defer store.Close()
   Compare the SHA256 fingerprints with ones you got another way: from the server itself (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) or from the provider's documentation. Then put the lines into `HostKeys` (all of them is fine).
 - Hosted storage often uses another port, for example port 23 on a Hetzner Storage Box. Check the provider's documentation.
 
+## Temporary files
+
+`local` and `sftp` write each blob to a temporary file (`.depot-tmp-…`) next to the target and rename it into place. A Put cut off by a crash or a killed process leaves its temporary file behind. List ignores these files, but they take space. Both stores implement `depot.TempCleaner`; call it from time to time, for example from a retention job:
+
+```go
+if tc, ok := store.(depot.TempCleaner); ok {
+	n, err := tc.RemoveTemp(ctx, 24*time.Hour)
+}
+```
+
+`RemoveTemp` walks the whole store and deletes only temporary files last modified more than the given age ago, plus directories that this leaves empty. A running Put has a temporary file too: choose an age well above your longest Put (on `sftp` also above any clock difference to the server). A temporary file removed under a running Put makes that Put fail, without losing data. `s3` has no temporary files: failed multipart uploads are aborted, and a bucket lifecycle rule covers crashes.

@@ -21,7 +21,8 @@
 // that became empty, up to Root.
 //
 // As with package local, "a" and "a/b" cannot both exist, and ContentType
-// and Metadata are checked but not kept.
+// and Metadata are checked but not kept. A crashed Put can leave its
+// temporary file behind; RemoveTemp (depot.TempCleaner) deletes old ones.
 //
 // The store keeps one SSH connection, opened by New, and dials a new one
 // when it breaks. Close it when done.
@@ -119,7 +120,10 @@ type Store struct {
 	noHardlink    bool
 }
 
-var _ depot.Store = (*Store)(nil)
+var (
+	_ depot.Store       = (*Store)(nil)
+	_ depot.TempCleaner = (*Store)(nil)
+)
 
 // String describes the store without credentials.
 func (s *Store) String() string {
@@ -673,6 +677,85 @@ func (s *Store) walk(ctx context.Context, c *conn, dir, prefix string, fn func(d
 		}
 	}
 	return nil
+}
+
+// RemoveTemp implements depot.TempCleaner: it deletes temporary files
+// older than age that a crashed Put left behind, and directories that
+// became empty. The age is measured against the server's modification
+// times with the local clock, so leave room for clock skew.
+func (s *Store) RemoveTemp(ctx context.Context, age time.Duration) (int, error) {
+	if age <= 0 {
+		return 0, fmt.Errorf("sftp: RemoveTemp: age %v is not positive", age)
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	c, err := s.conn(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	_, err = s.removeTemp(ctx, c, "", time.Now().Add(-age), &n)
+	return n, err
+}
+
+// removeTemp deletes old temporary files in dir (a name relative to the
+// root, "" for the root) and below, and dir itself if that leaves it
+// empty, which it reports.
+func (s *Store) removeTemp(ctx context.Context, c *conn, dir string, cutoff time.Time, n *int) (bool, error) {
+	entries, err := c.readDir(ctx, path.Join(s.root, dir))
+	if err != nil {
+		if dir != "" && isStatus(err, fxNoSuchFile) {
+			return false, nil // removed meanwhile
+		}
+		return false, fmt.Errorf("sftp: RemoveTemp %q: %w", dir, err)
+	}
+	removed := false
+	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		if strings.Contains(e.name, "/") {
+			continue
+		}
+		p := path.Join(dir, e.name)
+		a := e.attrs
+		if a.flags&attrPerm == 0 {
+			// The server left out the type: ask.
+			if a, err = c.lstat(ctx, path.Join(s.root, p)); err != nil {
+				continue
+			}
+		}
+		temp := strings.HasPrefix(e.name, depot.ReservedPrefix)
+		switch {
+		case a.isDir() && !temp:
+			// READDIR may describe what a symbolic link points to: make
+			// sure this is a directory below the root, not a way out.
+			if la, err := c.lstat(ctx, path.Join(s.root, p)); err != nil || !la.isDir() {
+				continue
+			}
+			emptied, err := s.removeTemp(ctx, c, p, cutoff, n)
+			if err != nil {
+				return false, err
+			}
+			removed = removed || emptied
+		case a.isRegular() && temp && a.flags&attrTime != 0 && time.Unix(int64(a.mtime), 0).Before(cutoff):
+			if err := c.remove(ctx, path.Join(s.root, p)); err != nil {
+				if isStatus(err, fxNoSuchFile) {
+					continue
+				}
+				return false, fmt.Errorf("sftp: RemoveTemp %q: %w", p, err)
+			}
+			*n++
+			removed = true
+		}
+	}
+	// Like Delete, remove a directory that this left empty; rmdir fails
+	// if it is not.
+	if removed && dir != "" {
+		return c.rmdir(ctx, path.Join(s.root, dir)) == nil, nil
+	}
+	return false, nil
 }
 
 // Delete implements depot.Store.
