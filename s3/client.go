@@ -24,6 +24,11 @@ type Error struct {
 	RequestID  string
 
 	retryAfter time.Duration
+	// retried is set when an earlier attempt of the same request failed
+	// in a way that leaves open whether the service carried it out (a
+	// network error or a server error), so this response may answer a
+	// request that already succeeded.
+	retried bool
 }
 
 func (e *Error) Error() string {
@@ -78,6 +83,7 @@ func (s *Store) do(ctx context.Context, r request) (*http.Response, error) {
 			return resp, nil
 		}
 		serr := readError(resp)
+		serr.retried = attempt > 0
 		if !retryable(serr) {
 			return nil, serr
 		}

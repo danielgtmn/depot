@@ -2,6 +2,7 @@ package s3
 
 import (
 	"context"
+	"crypto/md5"
 	"encoding/xml"
 	"errors"
 	"fmt"
@@ -45,6 +46,7 @@ func (s *Store) multipart(ctx context.Context, name string, first []byte, r io.R
 		ETag   string `xml:"ETag"`
 	}
 	var parts []part
+	var sums [][md5.Size]byte // for confirmPut
 	buf := first
 	for n := 1; ; n++ {
 		if n > maxParts {
@@ -55,6 +57,7 @@ func (s *Store) multipart(ctx context.Context, name string, first []byte, r io.R
 			return fmt.Errorf("s3: put %q: part %d: %w", name, n, err)
 		}
 		parts = append(parts, part{n, etag})
+		sums = append(sums, md5.Sum(buf))
 		if len(buf) < len(first) {
 			break // a short part is the last
 		}
@@ -87,6 +90,15 @@ func (s *Store) multipart(ctx context.Context, name string, first []byte, r io.R
 	}
 	resp, err = s.do(ctx, request{method: "POST", key: key, query: url.Values{"uploadId": {uploadID}}, header: ch, body: body})
 	if err != nil {
+		// A retried Complete whose first attempt went through finds the
+		// name taken (PutNew) or the upload gone (NoSuchUpload).
+		status := 0
+		if exclusive {
+			status = http.StatusPreconditionFailed
+		}
+		if refusedAfterRetry(err, status, "NoSuchUpload") {
+			return s.confirmPut(ctx, name, multipartETag(sums), err, exclusive)
+		}
 		return putError(name, err, exclusive)
 	}
 	var done struct{ ETag string }
