@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"sync"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -96,6 +97,35 @@ func newConn(client *ssh.Client) (*conn, error) {
 	}
 	go c.dispatch(r)
 	return c, nil
+}
+
+// openConn is newConn with a time limit. Opening a session and the version
+// handshake have no context in x/crypto/ssh, so a server that stops
+// answering would block the caller (and the store's lock) for good. After d,
+// openConn gives up; a session that opens later after all is closed.
+func openConn(client *ssh.Client, d time.Duration) (*conn, error) {
+	type result struct {
+		c   *conn
+		err error
+	}
+	ch := make(chan result, 1)
+	go func() {
+		c, err := newConn(client)
+		ch <- result{c, err}
+	}()
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case r := <-ch:
+		return r.c, r.err
+	case <-t.C:
+		go func() {
+			if r := <-ch; r.c != nil {
+				r.c.close()
+			}
+		}()
+		return nil, fmt.Errorf("sftp: open session: no answer within %v", d)
+	}
 }
 
 func (c *conn) dispatch(r io.Reader) {
