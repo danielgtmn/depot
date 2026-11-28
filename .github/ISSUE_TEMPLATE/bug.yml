@@ -1,0 +1,33 @@
+name: Bug report
+description: Something does not work as described
+labels: ["type: bug"]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what happened instead. Never paste credentials, keys or host names you want to keep private.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Ideally a short Go test.
+      render: go
+  - type: input
+    id: version
+    attributes:
+      label: depot version
+      description: From your go.mod.
+      placeholder: v0.1.0
+    validations:
+      required: true
+  - type: input
+    id: backend
+    attributes:
+      label: Backend
+      description: local, s3 (which provider, e.g. AWS, Hetzner, B2, MinIO) or sftp (which server, e.g. Hetzner Storage Box, OpenSSH).
+      placeholder: s3 with Hetzner Object Storage
+    validations:
+      required: true

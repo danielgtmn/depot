@@ -1,0 +1,67 @@
+# depot
+
+Stores named blobs for your Go app, anywhere, behind one small interface:
+a local directory or USB disk, S3 and S3-compatible object storage (AWS,
+Hetzner, Backblaze B2, MinIO), or an SFTP server such as a Hetzner Storage
+Box. Your app decides what the bytes are; depot moves them.
+
+```go
+store, err := local.New("/mnt/backup") // or s3.New(…), sftp.New(…)
+if err != nil { … }
+
+err = store.Put(ctx, "snapshots/2026-11-28", f, size, nil)  // atomic
+rc, err := store.Get(ctx, "snapshots/2026-11-28")
+err = store.PutNew(ctx, "locks/backup", r, n, nil)          // ErrExists if taken
+err = store.List(ctx, "snapshots/", func(i depot.Info) error { … })
+```
+
+## What you get
+
+- **One interface, every backend the same.** Put, PutNew, Get, GetRange,
+  Stat, List and Delete, with the same guarantees everywhere, checked by
+  one conformance suite (`storetest`) that every backend passes.
+- **Atomic writes.** Readers see the old blob or the new one, never half of
+  it. A failed or canceled Put leaves the old blob.
+- **Locks.** `PutNew` stores only if the name is free; of many concurrent
+  callers exactly one wins.
+- **Strict names.** `a/b/c` with letters, digits, `.`, `_` and `-`; no
+  `..`, no leading `/`. A name that is valid works on every backend.
+- **Errors you can check:** `ErrNotFound`, `ErrExists`, `ErrInvalidName`
+  with `errors.Is`. Credentials never show up in errors or logs.
+- **Few dependencies:** the standard library and `golang.org/x/crypto`
+  (for SSH). The S3 and SFTP clients are small and part of depot.
+
+## Backends
+
+| Package | Stores in | Notes |
+|---|---|---|
+| `local` | a directory | `os.Root`, nothing outside the directory; for tests and USB disks |
+
+## Not included
+
+Encryption, backup formats, scheduling, permissions and upload checks
+(size limits, MIME types) are up to your app. depot is the transport.
+
+## Install
+
+```sh
+go get github.com/danielgtmn/depot@latest
+```
+
+## Documentation
+
+The [wiki](https://github.com/danielgtmn/depot/wiki): getting started, backends, guarantees, security. The API with examples is on [pkg.go.dev](https://pkg.go.dev/github.com/danielgtmn/depot).
+
+## Development
+
+```sh
+make test   # vet and tests with the race detector
+make fuzz   # fuzz the name checks (FUZZTIME=5m)
+make lint   # shellcheck, script tests, actionlint
+```
+
+See [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## License
+
+[Apache-2.0](LICENSE).
