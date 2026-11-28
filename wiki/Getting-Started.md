@@ -22,7 +22,7 @@ See [[Backends|Backends]] for S3 and SFTP.
 
 ## Names
 
-A name is `/`-separated segments of letters, digits, `.`, `_` and `-`: `snapshots/2026-11-28/manifest`. No leading `/`, no empty segments, no `.` or `..`, no segment starting with `.depot-`, at most 1024 bytes (255 per segment). Every method checks the name first and returns `depot.ErrInvalidName` for a bad one.
+A name is `/`-separated segments of letters, digits, `.`, `_` and `-`: `snapshots/2026-11-28/manifest`. No leading `/`, no empty segments, no `.` or `..`, no segment starting with `.depot-`, at most 768 bytes (255 per segment). Every method checks the name first and returns `depot.ErrInvalidName` for a bad one.
 
 depot does not turn arbitrary strings into names. If your users choose file names, map them yourself, for example to an id or a hash, and keep the original name in your database.
 

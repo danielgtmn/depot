@@ -13,7 +13,7 @@ func TestValidName(t *testing.T) {
 	for _, name := range []string{
 		"a", "a/b", "A-z_0.9", "..a", "a..", ".x", "x.", "-", "_", "a/b/c/d",
 		seg, seg + "/" + seg, ".depot", "x.depot-", "depot-x",
-		strings.Repeat("ab/", 341) + "a", // 1024 bytes
+		strings.Repeat("ab/", 255) + "abc", // 768 bytes
 	} {
 		if err := depot.ValidName(name); err != nil {
 			t.Errorf("ValidName(%q) = %v, want nil", name, err)
@@ -23,7 +23,7 @@ func TestValidName(t *testing.T) {
 		"", "/", "/a", "a/", "a//b", ".", "..", "./a", "a/.", "a/../b",
 		"a b", "a\tb", "a\\b", "ä", "a\x00", "a:b", "a+b", "a%2Fb",
 		".depot-", ".depot-tmp-1", "a/.depot-x/b", seg + "a",
-		strings.Repeat("ab/", 341) + "ab", // 1025 bytes
+		strings.Repeat("ab/", 255) + "abcd", // 769 bytes
 	} {
 		err := depot.ValidName(name)
 		if !errors.Is(err, depot.ErrInvalidName) {

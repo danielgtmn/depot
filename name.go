@@ -6,11 +6,15 @@ import (
 )
 
 // Limits for names, chosen so that every backend can store every valid
-// name: S3 keys are at most 1024 bytes, file names on common file systems
-// at most 255.
+// name: S3 keys are at most 1024 bytes, which leaves room for a store
+// prefix of up to MaxPrefixLength bytes, and file names on common file
+// systems are at most 255 bytes.
 const (
-	MaxNameLength    = 1024
+	MaxNameLength    = 768
 	MaxSegmentLength = 255
+	// MaxPrefixLength is the longest prefix (s3) or root directory (sftp)
+	// a backend may put before names.
+	MaxPrefixLength = 255
 )
 
 // ReservedPrefix starts the names of temporary files that the file-based

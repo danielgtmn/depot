@@ -216,12 +216,12 @@ func testInvalidNames(t *testing.T, s depot.Store) {
 
 func testValidNames(t *testing.T, s depot.Store) {
 	seg := strings.Repeat("s", depot.MaxSegmentLength)
-	long := strings.Repeat("x", 200)
+	long := strings.Repeat("x", 150)
 	valid := []string{
 		"a", "A-b_c.d", "x/y/z", "..a", "a..b", ".hidden", "a.", "-", "_",
 		"0", "dir.d/file", "UPPER/lower", seg,
 		// Close to MaxNameLength.
-		strings.Join([]string{long, long, long, long, strings.Repeat("y", 150)}, "/"),
+		strings.Join([]string{long, long, long, long, strings.Repeat("y", 160)}, "/"),
 	}
 	for i, name := range valid {
 		data := fmt.Appendf(nil, "content %d", i)
