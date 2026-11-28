@@ -1,6 +1,6 @@
 // Package depot stores named blobs behind one small interface, with
 // backends for S3 and S3-compatible object storage (package s3), SFTP
-// servers such as a Hetzner Storage Box (package sftp) and a local
+// servers (package sftp) and a local
 // directory (package local).
 //
 // depot is a transport layer only: it moves bytes to and from a name. What

@@ -8,7 +8,7 @@ a workflow: edit it there. The package docs are shown on pkg.go.dev.
 
 depot stores named blobs behind one small interface (`depot.Store`), with
 backends for a local directory, S3 and S3-compatible object storage, and
-SFTP (Hetzner Storage Box). It is a transport layer, nothing more. Its first
+SFTP servers. It is a transport layer, nothing more. Its first
 user is [ownpanel](https://github.com/danielgtmn/ownpanel) (`internal/backup`),
 for offsite backups; the backup format, encryption, dedup and retention
 live there, not here.

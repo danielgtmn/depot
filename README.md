@@ -2,8 +2,9 @@
 
 Stores named blobs for your Go app, anywhere, behind one small interface:
 a local directory or USB disk, S3 and S3-compatible object storage (AWS,
-Hetzner, Backblaze B2, MinIO), or an SFTP server such as a Hetzner Storage
-Box. Your app decides what the bytes are; depot moves them.
+Cloudflare R2, Backblaze B2, MinIO and others), or any SFTP server
+(OpenSSH, a NAS, hosted storage). Your app decides what the bytes are;
+depot moves them.
 
 ```go
 store, err := local.New("/mnt/backup") // or s3.New(…), sftp.New(…)
@@ -36,8 +37,8 @@ err = store.List(ctx, "snapshots/", func(i depot.Info) error { … })
 | Package | Stores in | Notes |
 |---|---|---|
 | `local` | a directory | `os.Root`, nothing outside the directory; for tests and USB disks |
-| `s3` | an S3 bucket | AWS, Hetzner Object Storage, Backblaze B2, MinIO; multipart for large blobs; presigned URLs |
-| `sftp` | an SFTP server | Hetzner Storage Box (port 23), OpenSSH; host key required |
+| `s3` | an S3 bucket | Amazon S3 and S3-compatible services (R2, B2, MinIO, …); multipart for large blobs; presigned URLs |
+| `sftp` | an SFTP server | OpenSSH and compatible servers; host key required |
 
 ## Not included
 
