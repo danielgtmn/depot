@@ -18,6 +18,8 @@ cache=${DEPOT_TEST_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/depot-test}
 state=${DEPOT_TEST_STATE:-${TMPDIR:-/tmp}/depot-test-services}
 state=${state%/}
 
+# Dependabot cannot see this pin: check now and then for a newer MinIO
+# commit (go list -m -versions github.com/minio/minio) and update it here.
 minio_version=${MINIO_VERSION:-v0.0.0-20260212201848-7aac2a2c5b7c}
 minio_port=${DEPOT_TEST_MINIO_PORT:-19000}
 
