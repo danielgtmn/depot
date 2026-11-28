@@ -172,9 +172,14 @@ func (s *Store) createTemp(dir string) (string, *os.File, error) {
 // dirVanished reports whether err is what creating something in a
 // directory gives when a concurrent Delete removed that directory (it had
 // just become empty) in between: ENOENT on Linux; on macOS also EINVAL, or
-// EEXIST from MkdirAll racing with the removal (#23). The caller re-creates
-// the directory and tries again, a bounded number of times.
+// EEXIST from MkdirAll racing with the removal (#23); on Windows "access
+// denied" while the deletion is still pending. The caller re-creates the
+// directory and tries again, a bounded number of times, so a real
+// permission problem still surfaces.
 func dirVanished(err error) bool {
+	if runtime.GOOS == "windows" && errors.Is(err, fs.ErrPermission) {
+		return true
+	}
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrExist) || errors.Is(err, syscall.EINVAL)
 }
 
