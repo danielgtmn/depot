@@ -110,6 +110,14 @@ func TestConformance(t *testing.T) {
 	storetest.Run(t, func(t *testing.T) depot.Store { return newTestStore(t, cfg) })
 }
 
+// TestConformance sends the parts of large blobs in parallel (the default
+// Concurrency); this runs the suite with one part at a time.
+func TestConformanceSequential(t *testing.T) {
+	cfg := envConfig(t)
+	cfg.Concurrency = 1
+	storetest.Run(t, func(t *testing.T) depot.Store { return newTestStore(t, cfg) })
+}
+
 func TestConformanceVirtualHosted(t *testing.T) {
 	cfg := envConfig(t)
 	if os.Getenv("DEPOT_TEST_S3_VIRTUAL_HOSTED") == "" {

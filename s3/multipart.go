@@ -11,9 +11,11 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/danielgtmn/depot"
+	"github.com/danielgtmn/depot/internal/blobio"
 )
 
 // multipart uploads first and the rest of r as a multipart upload. Nothing
@@ -41,40 +43,14 @@ func (s *Store) multipart(ctx context.Context, name string, first []byte, r io.R
 		}
 	}()
 
-	type part struct {
-		Number int    `xml:"PartNumber"`
-		ETag   string `xml:"ETag"`
-	}
-	var parts []part
-	var sums [][md5.Size]byte // for confirmPut
-	buf := first
-	for n := 1; ; n++ {
-		if n > maxParts {
-			return fmt.Errorf("s3: put %q: more than %d parts of %d bytes; pass the size to Put or raise PartSize", name, maxParts, len(first))
-		}
-		etag, err := s.uploadPart(ctx, key, uploadID, n, buf)
-		if err != nil {
-			return fmt.Errorf("s3: put %q: part %d: %w", name, n, err)
-		}
-		parts = append(parts, part{n, etag})
-		sums = append(sums, md5.Sum(buf))
-		if len(buf) < len(first) {
-			break // a short part is the last
-		}
-		buf = buf[:cap(buf)]
-		m, rerr := io.ReadFull(r, buf)
-		buf = buf[:m]
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil && rerr != io.ErrUnexpectedEOF {
-			return fmt.Errorf("s3: put %q: %w", name, rerr)
-		}
+	parts, sums, err := s.uploadParts(ctx, name, key, uploadID, first, r)
+	if err != nil {
+		return err
 	}
 
 	var doc struct {
-		XMLName xml.Name `xml:"CompleteMultipartUpload"`
-		Parts   []part   `xml:"Part"`
+		XMLName xml.Name        `xml:"CompleteMultipartUpload"`
+		Parts   []completedPart `xml:"Part"`
 	}
 	doc.Parts = parts
 	body, err := xml.Marshal(doc)
@@ -106,6 +82,90 @@ func (s *Store) multipart(ctx context.Context, name string, first []byte, r io.R
 		return putError(name, err, exclusive)
 	}
 	return nil
+}
+
+// completedPart is a part as CompleteMultipartUpload lists it.
+type completedPart struct {
+	Number int    `xml:"PartNumber"`
+	ETag   string `xml:"ETag"`
+}
+
+// uploadParts uploads first and the rest of r as the parts of the upload,
+// up to s.conc at a time, and returns them in order with their MD5
+// sums. Each part in flight, and the one being read, holds a buffer of
+// len(first) bytes; there are at most s.conc buffers. On the first
+// error the other uploads are canceled and r is no longer read; it returns
+// only when every upload it started has ended.
+func (s *Store) uploadParts(ctx context.Context, name, key, uploadID string, first []byte, r io.Reader) ([]completedPart, [][md5.Size]byte, error) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	r = blobio.WithContext(ctx, r) // stop reading on a failed part, too
+
+	var (
+		wg    sync.WaitGroup
+		mu    sync.Mutex
+		parts []completedPart
+		sums  [][md5.Size]byte
+	)
+	// Buffers whose part is uploaded. Never more than s.conc exist,
+	// so sends do not block.
+	free := make(chan []byte, s.conc)
+	buffers := 1
+	partSize := len(first)
+	buf := first
+	for n := 1; ; n++ {
+		if n > maxParts {
+			cancel(fmt.Errorf("s3: put %q: more than %d parts of %d bytes; pass the size to Put or raise PartSize", name, maxParts, partSize))
+			break
+		}
+		wg.Add(1)
+		go func(n int, data []byte) {
+			defer wg.Done()
+			sum := md5.Sum(data)
+			etag, err := s.uploadPart(ctx, key, uploadID, n, data)
+			if err != nil {
+				cancel(fmt.Errorf("s3: put %q: part %d: %w", name, n, err))
+				return
+			}
+			mu.Lock()
+			for len(parts) < n {
+				parts = append(parts, completedPart{})
+				sums = append(sums, [md5.Size]byte{})
+			}
+			parts[n-1], sums[n-1] = completedPart{n, etag}, sum
+			mu.Unlock()
+			free <- data
+		}(n, buf)
+		if len(buf) < partSize {
+			break // a short part is the last
+		}
+		if buffers < s.conc {
+			buf = make([]byte, partSize)
+			buffers++
+		} else {
+			select {
+			case buf = <-free:
+			case <-ctx.Done():
+			}
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		m, rerr := io.ReadFull(r, buf[:partSize])
+		buf = buf[:m]
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil && rerr != io.ErrUnexpectedEOF {
+			cancel(fmt.Errorf("s3: put %q: %w", name, rerr))
+			break
+		}
+	}
+	wg.Wait()
+	if err := context.Cause(ctx); err != nil {
+		return nil, nil, err
+	}
+	return parts, sums, nil
 }
 
 func (s *Store) uploadPart(ctx context.Context, key, uploadID string, n int, data []byte) (string, error) {
