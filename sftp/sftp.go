@@ -64,7 +64,8 @@ type Config struct {
 	HostKeys []string
 	// Root is the directory on the server that holds the blobs, absolute
 	// or relative to the login directory. Empty means the login
-	// directory. It must exist.
+	// directory. It must exist, and be at most depot.MaxPrefixLength
+	// bytes long.
 	Root string
 	// Timeout limits connecting and the SSH handshake. Zero means 30
 	// seconds.
@@ -187,6 +188,9 @@ func newStore(cfg Config) (*Store, error) {
 	timeout := cfg.Timeout
 	if timeout <= 0 {
 		timeout = 30 * time.Second
+	}
+	if len(cfg.Root) > depot.MaxPrefixLength {
+		return nil, fmt.Errorf("sftp: Root longer than %d bytes", depot.MaxPrefixLength)
 	}
 	root := path.Clean(cfg.Root)
 	if cfg.Root == "" {

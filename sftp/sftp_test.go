@@ -230,6 +230,7 @@ func TestConfigErrors(t *testing.T) {
 		{"no host key", Config{Addr: "h", User: "u", Password: "p"}},
 		{"bad host key", Config{Addr: "h", User: "u", Password: "p", HostKeys: []string{"nonsense"}}},
 		{"no auth", Config{Addr: "h", User: "u", HostKeys: []string{hk}}},
+		{"long root", Config{Addr: "h", User: "u", Password: "p", HostKeys: []string{hk}, Root: strings.Repeat("r", depot.MaxPrefixLength+1)}},
 		{"bad private key", Config{Addr: "h", User: "u", PrivateKey: []byte("not a key"), HostKeys: []string{hk}}},
 	} {
 		if _, err := newStore(tc.cfg); err == nil {
