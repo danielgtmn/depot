@@ -25,7 +25,7 @@ CI runs `make test-services`, checks that `go.mod` is tidy, runs the tests on Wi
 - The local backend's tests also check that no temporary file is left behind and that symbolic links do not lead out of the directory.
 - `scripts/test-services.sh start` starts the servers and prints the `DEPOT_TEST_*` variables the tests read (`eval "$(scripts/test-services.sh start)"`, then `go test ./s3/`). MinIO no longer publishes container images, so the script builds a pinned version from source once (about a minute) and runs it as a local process on port 19000; the cache is `~/.cache/depot-test`.
 - `s3/sigv4_test.go` pins the signer with AWS's published examples (S3 header and query signing, and the generic SigV4 test suite). Never edit the expected values.
-- s3 unit tests use a fake server for retries, error mapping, the "error with status 200" of CompleteMultipartUpload, endless listings and oversized responses.
+- s3 unit tests use a fake server for retries, error mapping, the "error with status 200" of CompleteMultipartUpload, endless listings and oversized responses. `s3/fake_test.go` is a small in-memory S3 (objects, ETags, multipart uploads) with hooks to fail or drop single requests, for PutNew after a lost response.
 - The examples in `example_test.go` are shown on pkg.go.dev and run as tests.
 
 ## Releases

@@ -12,12 +12,16 @@
 // are atomic. PutNew uses the conditional header If-None-Match: *, which
 // the service must support (AWS since 2024, MinIO). On a service without
 // it, PutNew would overwrite: check with the live tests before relying on
-// it for locks.
+// it for locks. If a PutNew is retried after a lost response and the retry
+// finds the name taken, one HEAD decides whether the blob there is ours
+// (same ETag as the bytes sent), so a lost response does not turn a
+// success into ErrExists.
 package s3
 
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -290,10 +294,58 @@ func (s *Store) putObject(ctx context.Context, name string, body []byte, opts *d
 	putHeaders(h, opts, exclusive)
 	resp, err := s.do(ctx, request{method: "PUT", key: s.prefix + name, header: h, body: body})
 	if err != nil {
+		if exclusive && refusedAfterRetry(err, http.StatusPreconditionFailed, "") {
+			sum := md5.Sum(body)
+			return s.confirmPut(ctx, name, hex.EncodeToString(sum[:]), err, exclusive)
+		}
 		return putError(name, err, exclusive)
 	}
 	resp.Body.Close()
 	return nil
+}
+
+// refusedAfterRetry reports whether err is a response with the status (or,
+// if code is set, the error code) that followed an attempt which may have
+// been carried out already. Then the refusal can be about our own write:
+// the first attempt stored the object, its response was lost, and the
+// retry found the name taken (412) or the multipart upload completed
+// (NoSuchUpload).
+func refusedAfterRetry(err error, status int, code string) bool {
+	var se *Error
+	if !errors.As(err, &se) || !se.retried {
+		return false
+	}
+	return se.StatusCode == status || code != "" && se.Code == code
+}
+
+// confirmPut decides a write refused after a retry (err): if the object now
+// has the ETag that our bytes give (etag), an earlier attempt stored it and
+// the write succeeded. Otherwise err stands. The check costs one HEAD and
+// only runs on this rare path.
+//
+// A different writer that stored the very same bytes in between is
+// indistinguishable from our own attempt; for locks, that means the same
+// content, which is why lock blobs should hold an owner id.
+func (s *Store) confirmPut(ctx context.Context, name, etag string, err error, exclusive bool) error {
+	info, serr := s.Stat(ctx, name)
+	switch {
+	case serr == nil && strings.EqualFold(info.ETag, etag):
+		return nil
+	case serr == nil || errors.Is(serr, depot.ErrNotFound):
+		return putError(name, err, exclusive)
+	}
+	return fmt.Errorf("s3: put %q: a retried request was refused (%v) and the check whether an earlier attempt stored the blob failed: %w", name, err, serr)
+}
+
+// multipartETag is the ETag S3 gives a multipart upload of parts with the
+// MD5 sums sums: the MD5 of the concatenated binary sums, "-", the number
+// of parts.
+func multipartETag(sums [][md5.Size]byte) string {
+	h := md5.New()
+	for _, s := range sums {
+		h.Write(s[:])
+	}
+	return hex.EncodeToString(h.Sum(nil)) + "-" + strconv.Itoa(len(sums))
 }
 
 // putError turns a failed conditional write into depot.ErrExists.
