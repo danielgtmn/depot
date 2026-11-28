@@ -36,6 +36,7 @@ err = store.List(ctx, "snapshots/", func(i depot.Info) error { … })
 | Package | Stores in | Notes |
 |---|---|---|
 | `local` | a directory | `os.Root`, nothing outside the directory; for tests and USB disks |
+| `s3` | an S3 bucket | AWS, Hetzner Object Storage, Backblaze B2, MinIO; multipart for large blobs; presigned URLs |
 
 ## Not included
 
@@ -55,9 +56,10 @@ The [wiki](https://github.com/danielgtmn/depot/wiki): getting started, backends,
 ## Development
 
 ```sh
-make test   # vet and tests with the race detector
-make fuzz   # fuzz the name checks (FUZZTIME=5m)
-make lint   # shellcheck, script tests, actionlint
+make test            # vet and tests with the race detector
+make test-services   # the same with MinIO and an SFTP server running
+make fuzz            # fuzz the name checks and parsers (FUZZTIME=5m)
+make lint            # shellcheck, script tests, actionlint
 ```
 
 See [AGENTS.md](AGENTS.md) and [CONTRIBUTING.md](CONTRIBUTING.md).

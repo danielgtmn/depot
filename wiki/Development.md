@@ -4,22 +4,27 @@
 
 - **Go:** the version in `go.mod`.
 - **shellcheck** for `make lint`.
+- **Docker** for the SFTP test server in `make test-services`; **curl**.
 
 ## Make targets
 
 | Target | What it does |
 |---|---|
-| `make test` | `go vet` and `go test -race` |
+| `make test` | `go vet` and `go test -race`; the s3 and sftp suites skip |
+| `make test-services` | the same with MinIO and an SFTP server running: every backend runs the suite |
 | `make fuzz` | every fuzz target for a minute (`FUZZTIME=5m` for longer) |
 | `make lint` | shellcheck, the commit message check's tests, actionlint |
 
-CI runs the tests, 30 seconds of each fuzz target, and checks that the module depends on nothing but `golang.org/x/crypto`.
+CI runs `make test-services`, 30 seconds of each fuzz target, and checks that the module depends on nothing but `golang.org/x/crypto`.
 
 ## Tests
 
 - `storetest` is the conformance suite. Every backend's `TestConformance` runs it. A new guarantee is a new test there, for all backends at once.
 - `FuzzValidName` checks that every accepted name has the documented shape, and that every start of a valid name is a valid prefix.
 - The local backend's tests also check that no temporary file is left behind and that symbolic links do not lead out of the directory.
+- `scripts/test-services.sh start` starts the servers and prints the `DEPOT_TEST_*` variables the tests read (`eval "$(scripts/test-services.sh start)"`, then `go test ./s3/`). MinIO no longer publishes container images, so the script builds a pinned version from source once (about a minute) and runs it as a local process on port 19000; the cache is `~/.cache/depot-test`.
+- `s3/sigv4_test.go` pins the signer with AWS's published examples (S3 header and query signing, and the generic SigV4 test suite). Never edit the expected values.
+- s3 unit tests use a fake server for retries, error mapping, the "error with status 200" of CompleteMultipartUpload, endless listings and oversized responses.
 - The examples in `example_test.go` are shown on pkg.go.dev and run as tests.
 
 ## Releases
@@ -29,3 +34,15 @@ Pull requests go into `main` with a merge commit; titles and commits follow Conv
 ## Conventions
 
 See [AGENTS.md](https://github.com/danielgtmn/depot/blob/main/AGENTS.md): every guarantee is in the suite, names are checked first, no credentials in errors, dependencies limited to `golang.org/x/crypto`.
+
+## Live tests
+
+Tests against real providers are behind the build tag `live` and read credentials from the environment. They write below a random prefix and delete it afterwards. The bucket must exist.
+
+```sh
+DEPOT_LIVE_S3_ENDPOINT=https://fsn1.your-objectstorage.com DEPOT_LIVE_S3_REGION=fsn1 \
+DEPOT_LIVE_S3_BUCKET=… DEPOT_LIVE_S3_ACCESS_KEY=… DEPOT_LIVE_S3_SECRET_KEY=… \
+go test -tags live -run Live -v ./s3/
+```
+
+Run them before relying on a new provider, and after changes to the S3 client.
