@@ -1,0 +1,4 @@
+# Update Log
+
+## 2026-11-28
+* **Initialization**: Created the bundle from the code at v0.2.0, `wiki/`, AGENTS.md, the git history (commits, PRs, issues) and the maintainer's project notes. Claims from the notes were checked against the code; where they disagreed, the code wins.
