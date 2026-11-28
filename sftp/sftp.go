@@ -11,8 +11,14 @@
 // the posix-rename@openssh.com extension (OpenSSH, Hetzner Storage Boxes)
 // the rename replaces the old file atomically; elsewhere Put removes the
 // old file first, so for a moment the name is missing (never half-written).
-// PutNew uses the plain SFTP rename, which refuses to replace an existing
-// file. Delete removes directories that became empty, up to Root.
+// PutNew must never replace an existing file. Where the server offers the
+// hardlink@openssh.com extension (OpenSSH), PutNew links the temporary file
+// to the target, which fails if the target exists, and then removes the
+// temporary name. Elsewhere it uses the plain SFTP rename, which the
+// protocol says refuses an existing target; a server that implements it as
+// POSIX rename(2) would overwrite instead, so PutNew is only a safe lock on
+// such servers if they offer the extension. Delete removes directories
+// that became empty, up to Root.
 //
 // As with package local, "a" and "a/b" cannot both exist, and ContentType
 // and Metadata are checked but not kept.
@@ -107,8 +113,10 @@ type Store struct {
 	closed bool
 
 	// noPosixRename makes Put use the fallback for servers without the
-	// posix-rename extension. For tests.
+	// posix-rename extension, and noHardlink makes PutNew use the plain
+	// rename instead of hardlink. For tests.
 	noPosixRename bool
+	noHardlink    bool
 }
 
 var _ depot.Store = (*Store)(nil)
@@ -416,13 +424,7 @@ func (s *Store) put(ctx context.Context, name string, r io.Reader, size int64, o
 		return err
 	}
 	if exclusive {
-		if err := c.rename(ctx, tmp, target); err != nil {
-			if _, serr := c.lstat(ctx, target); serr == nil {
-				return fmt.Errorf("sftp: %q: %w", name, depot.ErrExists)
-			}
-			return wrap("put", name, err)
-		}
-		return nil
+		return s.putNew(ctx, c, name, tmp, target)
 	}
 	if c.posixRename && !s.noPosixRename {
 		if err := c.posixRenameTo(ctx, tmp, target); err != nil {
@@ -446,6 +448,46 @@ func (s *Store) put(ctx context.Context, name string, r io.Reader, size int64, o
 		}
 	}
 	return wrap("put", name, err)
+}
+
+// putNew moves the written temporary file tmp to target, unless target
+// exists. A plain SFTP v3 rename must refuse an existing target, but a
+// server that implements it with POSIX rename(2) overwrites instead. So
+// where the server offers hardlink@openssh.com, which fails on an existing
+// target like link(2) on every server, the temporary file is linked to the
+// target and then removed. The plain rename is the fallback for servers
+// without the extension, or whose file system has no hard links.
+func (s *Store) putNew(ctx context.Context, c *conn, name, tmp, target string) error {
+	exists := func(err error) error {
+		if _, serr := c.lstat(ctx, target); serr == nil {
+			return fmt.Errorf("sftp: %q: %w", name, depot.ErrExists)
+		}
+		return wrap("put", name, err)
+	}
+	if c.hardlink && !s.noHardlink {
+		err := c.hardlinkTo(ctx, tmp, target)
+		if err == nil {
+			// The blob is stored. If removing the temporary name fails,
+			// it is left behind like after a crash (List ignores it).
+			cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
+			c.remove(cctx, tmp)
+			cancel()
+			return nil
+		}
+		var se *statusError
+		if !errors.As(err, &se) || ctx.Err() != nil {
+			return wrap("put", name, err)
+		}
+		if err := exists(err); errors.Is(err, depot.ErrExists) {
+			return err
+		}
+		// The link failed with the target free: no hard links on this
+		// file system. The rename decides.
+	}
+	if err := c.rename(ctx, tmp, target); err != nil {
+		return exists(err)
+	}
+	return nil
 }
 
 // createTemp opens a new temporary file in dir for writing, creating dir

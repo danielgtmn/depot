@@ -48,4 +48,6 @@ DEPOT_LIVE_S3_BUCKET=… DEPOT_LIVE_S3_ACCESS_KEY=… DEPOT_LIVE_S3_SECRET_KEY=�
 go test -tags live -run Live -v ./s3/
 ```
 
-Run them before relying on a new provider, and after changes to the S3 client.
+For an SFTP server, set `DEPOT_LIVE_SFTP_ADDR`, `_USER`, `_PASSWORD` (or `_KEY`, a key file), `_HOSTKEY` and `_ROOT` (see `sftp/live_test.go`) and run `go test -tags live -run Live -v ./sftp/`. `TestLiveServer` logs which extensions the server offers; `TestLiveConformanceWithoutHardlink` shows whether its plain rename is safe for PutNew.
+
+Run them before relying on a new provider, and after changes to the S3 or SFTP client.

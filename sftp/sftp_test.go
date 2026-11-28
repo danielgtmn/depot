@@ -123,6 +123,41 @@ func TestConformanceWithoutPosixRename(t *testing.T) {
 	})
 }
 
+// Servers without hardlink@openssh.com get PutNew by plain rename.
+func TestConformanceWithoutHardlink(t *testing.T) {
+	cfg := testConfig(t)
+	storetest.Run(t, func(t *testing.T) depot.Store {
+		s := newTestStore(t, cfg)
+		s.noHardlink = true
+		return s
+	})
+}
+
+func TestServerHasHardlink(t *testing.T) {
+	s := newTestStore(t, testConfig(t))
+	c, err := s.conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.hardlink {
+		t.Fatal("OpenSSH test server does not advertise hardlink@openssh.com")
+	}
+	// The extension refuses an existing target, which PutNew relies on.
+	ctx := t.Context()
+	if err := s.PutNew(ctx, "lock", strings.NewReader("x"), 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.hardlinkTo(ctx, s.path("lock"), s.path("lock2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.hardlinkTo(ctx, s.path("lock2"), s.path("lock")); err == nil {
+		t.Error("hardlink onto an existing name succeeded")
+	}
+	if err := s.Delete(ctx, "lock2"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestServerHasPosixRename(t *testing.T) {
 	s := newTestStore(t, testConfig(t))
 	c, err := s.conn(t.Context())

@@ -63,4 +63,17 @@ func TestLiveServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("posix-rename@openssh.com: %v", c.posixRename)
+	t.Logf("hardlink@openssh.com: %v", c.hardlink)
+}
+
+// The plain rename that PutNew falls back to without hardlink: if the
+// PutNew tests fail here, the server's rename overwrites, and PutNew is no
+// lock on it unless the server offers hardlink@openssh.com.
+func TestLiveConformanceWithoutHardlink(t *testing.T) {
+	cfg := liveConfig(t)
+	storetest.Run(t, func(t *testing.T) depot.Store {
+		s := newTestStore(t, cfg)
+		s.noHardlink = true
+		return s
+	})
 }
