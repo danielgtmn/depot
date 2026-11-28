@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Starts the servers the s3 and sftp tests run against, on localhost, and
+# Starts the servers the s3, sftp and azblob tests run against, on localhost, and
 # prints the environment variables the tests read. Used by
 # `make test-services` and by CI; without these variables the tests skip.
 #
@@ -9,9 +9,11 @@
 #
 # MinIO no longer publishes container images, so it is built from source
 # (pinned below, cached in $DEPOT_TEST_CACHE) and runs as a local process.
-# The SFTP server is OpenSSH in a Docker container. Keys and other state
+# The SFTP server is OpenSSH in a Docker container, the Azure Blob Storage
+# emulator Azurite another one. Keys and other state
 # live in $DEPOT_TEST_STATE. Nothing here is secret: credentials and keys
-# are made for these throwaway servers, which listen on 127.0.0.1 only.
+# are made for these throwaway servers, which listen on 127.0.0.1 only;
+# Azurite's account and key are its public, documented defaults.
 set -euo pipefail
 
 cache=${DEPOT_TEST_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/depot-test}
@@ -28,6 +30,12 @@ sftp_name=depot-test-sftp
 # atmoz/sftp runs OpenSSH's internal-sftp. Only amd64 images exist; on
 # other machines Docker emulates it.
 sftp_image=atmoz/sftp:alpine@sha256:c5fb9e4beb8b7054a4c0b65c5e11df47cc20da95ad6002e88aecff62bab06372
+
+azurite_port=${DEPOT_TEST_AZURITE_PORT:-10000}
+azurite_name=depot-test-azurite
+azurite_image=mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec
+azurite_account=devstoreaccount1
+azurite_key=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==
 
 log() { echo "$*" >&2; }
 
@@ -117,21 +125,58 @@ export DEPOT_TEST_SFTP_ROOT=data
 EOF
 }
 
+start_azurite() {
+  stop_azurite
+  mkdir -p "$state/azurite"
+  log "Starting Azurite on 127.0.0.1:$azurite_port"
+  docker run -d --name "$azurite_name" -p "127.0.0.1:$azurite_port:10000" "$azurite_image" \
+    azurite-blob --blobHost 0.0.0.0 --blobPort 10000 --inMemoryPersistence >/dev/null
+  for _ in $(seq 1 60); do
+    # Any HTTP answer (an authorization error) means it listens.
+    if curl -sS -o /dev/null "http://127.0.0.1:$azurite_port/$azurite_account?comp=list" 2>/dev/null; then
+      touch "$state/azurite/running"
+      return 0
+    fi
+    sleep 1
+  done
+  log "Azurite did not start:"
+  docker logs "$azurite_name" >&2 || true
+  return 1
+}
+
+stop_azurite() {
+  docker rm -f "$azurite_name" >/dev/null 2>&1 || true
+  rm -f "$state/azurite/running"
+}
+
+env_azurite() {
+  [ -f "$state/azurite/running" ] || return 0
+  cat <<EOF
+export DEPOT_TEST_AZURE_ENDPOINT=http://127.0.0.1:$azurite_port/$azurite_account
+export DEPOT_TEST_AZURE_ACCOUNT=$azurite_account
+export DEPOT_TEST_AZURE_KEY=$azurite_key
+export DEPOT_TEST_AZURE_CONTAINER=depot-test
+EOF
+}
+
 print_env() {
   env_minio
   env_sftp
+  env_azurite
 }
 
 case ${1:-} in
   start)
     start_minio
     start_sftp
+    start_azurite
     print_env
     ;;
   env) print_env ;;
   stop)
     stop_minio
     stop_sftp
+    stop_azurite
     ;;
   *)
     echo "usage: scripts/test-services.sh start|env|stop" >&2

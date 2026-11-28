@@ -5,6 +5,7 @@
 | `local` | a local directory | checked, not kept | no |
 | `s3` | an S3 bucket | kept (ETag from the service) | yes |
 | `sftp` | any SFTP server (OpenSSH, NAS, hosted storage) | checked, not kept | no |
+| `azblob` | an Azure Blob Storage container | kept (ETag from the service) | yes, with a Shared Key |
 
 ## local
 
@@ -108,3 +109,28 @@ defer store.Close()
   Compare the SHA256 fingerprints with ones you got another way: from the server itself (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`) or from the provider's documentation. Then put the lines into `HostKeys` (all of them is fine).
 - Hosted storage often uses another port, for example port 23 on a Hetzner Storage Box. Check the provider's documentation.
 
+## azblob
+
+```go
+store, err := azblob.New(azblob.Config{
+	Account:   "mybackups",
+	Container: "panel",
+	SharedKey: os.Getenv("AZURE_STORAGE_KEY"), // or SASToken
+})
+```
+
+- `Endpoint` defaults to `https://<Account>.blob.core.windows.net`. Set it for other Azure clouds or for the Azurite emulator (`http://127.0.0.1:10000/devstoreaccount1`).
+- Credentials are either the account's **Shared Key** or a **SAS token** (a container SAS with the permissions read, create, write, delete and list is enough). A SAS limited to one container reaches less than the account key, which reaches every container of the account.
+- The container must exist; `New` does not contact the service. Wrong credentials or a missing container show on the first call (as `*azblob.Error` with the service's code, such as `AuthorizationFailure` or `ContainerNotFound`).
+- `Prefix` puts every name below `<Prefix>/`, so several apps can share a container.
+- Blobs up to `BlockSize` (default 16 MiB) go in one Put Blob request, larger ones as blocks that only become visible when Put Block List commits them. Blocks are uploaded one after another; each running Put holds one block in memory. With `depot.UnknownSize` a blob can have at most 50000 blocks (about 800 GB at the default block size): pass the size for larger blobs. Azure has no call to drop the blocks of a failed upload: they stay invisible and are discarded after seven days.
+- Azure keeps one set of uncommitted blocks per name and drops it when that name is written or deleted. So when several Puts of one large blob overlap, the first to commit wins and the others fail with `InvalidBlockList`, storing nothing. Overlapping PutNew calls still have exactly one winner, and the others get `ErrExists`.
+- The request that makes a blob visible also sets its Content-MD5. If the response to a PutNew is lost and the retry is refused because the name is taken, the store checks with one HEAD whether the blob there has the MD5 of the bytes it sent. If so, the first attempt stored it and PutNew succeeds; otherwise it returns `ErrExists`. A different writer that stored exactly the same bytes in between looks the same, so lock blobs should still hold an owner id.
+- Server errors (5xx), throttling and network errors are retried up to `MaxAttempts` (default 5) with exponential backoff, honouring `Retry-After` and the context.
+- `PutNew` sends `If-None-Match: *` with the request that makes the blob visible.
+- `Stat` returns ContentType, Metadata and ETag. Azure allows only identifiers as metadata names, so `-` in a key is stored as `_`, and a key starting with a digit or `-` gets a leading `_` (`content-hash` is `content_hash` in the Azure portal). Stat turns them back.
+- Every request asks for the same service version, `azblob.APIVersion`.
+
+### Presigned URLs
+
+With a Shared Key, the store implements `depot.Presigner` with service SAS URLs for one blob, valid for up to seven days. A store configured with a SAS token returns an error instead. For `PresignPut`, the uploader must send the header `x-ms-blob-type: BlockBlob`, which Azure requires on every upload, and the `Content-Type` header for the blob's type; the URL does not bind the type.

@@ -2,12 +2,12 @@
 
 Stores named blobs for your Go app, anywhere, behind one small interface:
 a local directory or USB disk, S3 and S3-compatible object storage (AWS,
-Cloudflare R2, Backblaze B2, MinIO and others), or any SFTP server
-(OpenSSH, a NAS, hosted storage). Your app decides what the bytes are;
-depot moves them.
+Cloudflare R2, Backblaze B2, MinIO and others), any SFTP server
+(OpenSSH, a NAS, hosted storage), or Azure Blob Storage. Your app decides
+what the bytes are; depot moves them.
 
 ```go
-store, err := local.New("/mnt/backup") // or s3.New(…), sftp.New(…)
+store, err := local.New("/mnt/backup") // or s3.New(…), sftp.New(…), azblob.New(…)
 if err != nil { … }
 
 err = store.Put(ctx, "snapshots/2026-11-28", f, size, nil)  // atomic
@@ -30,7 +30,7 @@ err = store.List(ctx, "snapshots/", func(i depot.Info) error { … })
 - **Errors you can check:** `ErrNotFound`, `ErrExists`, `ErrInvalidName`
   with `errors.Is`. Credentials never show up in errors or logs.
 - **Few dependencies:** the standard library and `golang.org/x/crypto`
-  (for SSH). The S3 and SFTP clients are small and part of depot.
+  (for SSH). The S3, SFTP and Azure clients are small and part of depot.
 
 ## Backends
 
@@ -39,6 +39,7 @@ err = store.List(ctx, "snapshots/", func(i depot.Info) error { … })
 | `local` | a directory | `os.Root`, nothing outside the directory; for tests and USB disks |
 | `s3` | an S3 bucket | Amazon S3 and S3-compatible services (R2, B2, MinIO, …); multipart for large blobs; presigned URLs; batch deletes |
 | `sftp` | an SFTP server | OpenSSH and compatible servers; host key required |
+| `azblob` | an Azure Blob Storage container | Shared Key or SAS token; blocks for large blobs; presigned URLs |
 
 ## Not included
 
@@ -59,7 +60,7 @@ The [wiki](https://github.com/danielgtmn/depot/wiki): getting started, backends,
 
 ```sh
 make test            # vet and tests with the race detector
-make test-services   # the same with MinIO and an SFTP server running
+make test-services   # the same with MinIO, an SFTP server and Azurite running
 make fuzz            # fuzz the name checks and parsers (FUZZTIME=5m)
 make lint            # shellcheck, script tests, actionlint
 ```
