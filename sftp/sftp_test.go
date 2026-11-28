@@ -22,7 +22,7 @@ import (
 
 // testConfig reads the SFTP server from the environment, as printed by
 // scripts/test-services.sh, and skips the test if there is none.
-func testConfig(t *testing.T) Config {
+func testConfig(t testing.TB) Config {
 	t.Helper()
 	addr := os.Getenv("DEPOT_TEST_SFTP_ADDR")
 	if addr == "" {
@@ -43,7 +43,7 @@ func testConfig(t *testing.T) Config {
 
 // newTestStore returns a store in a new, empty directory below the
 // configured root, removed again when the test ends.
-func newTestStore(t *testing.T, cfg Config) *Store {
+func newTestStore(t testing.TB, cfg Config) *Store {
 	t.Helper()
 	ctx := context.Background()
 	base, err := New(ctx, cfg)
@@ -159,6 +159,59 @@ func TestServerHasHardlink(t *testing.T) {
 	}
 }
 
+// One session is the old behaviour, and must keep working.
+func TestConformanceOneSession(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.Sessions = 1
+	storetest.Run(t, func(t *testing.T) depot.Store { return newTestStore(t, cfg) })
+}
+
+// Operations are spread over all sessions of the one SSH connection.
+func TestSessions(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.Sessions = 3
+	s := newTestStore(t, cfg)
+	ctx := t.Context()
+	seen := map[*conn]bool{}
+	for range 3 {
+		c, err := s.conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen[c] = true
+	}
+	if len(seen) != 3 {
+		t.Fatalf("3 idle picks gave %d sessions, want 3", len(seen))
+	}
+	for c := range seen {
+		if c.ssh != s.p.ssh {
+			t.Error("a session is on another SSH connection")
+		}
+	}
+
+	// One session ends: it is replaced on the same connection.
+	s.mu.Lock()
+	client, dead := s.p.ssh, s.p.conns[1]
+	s.mu.Unlock()
+	dead.sess.Close()
+	<-dead.done
+	for i := range 6 {
+		if err := s.Put(ctx, fmt.Sprintf("after-session/%d", i), strings.NewReader("x"), 1, nil); err != nil {
+			t.Fatalf("Put after a session ended: %v", err)
+		}
+	}
+	s.mu.Lock()
+	if s.p.ssh != client {
+		t.Error("the SSH connection was replaced for one lost session")
+	}
+	for _, c := range s.p.conns {
+		if c == dead || c.dead() {
+			t.Error("the lost session is still in the pool")
+		}
+	}
+	s.mu.Unlock()
+}
+
 func TestServerHasPosixRename(t *testing.T) {
 	s := newTestStore(t, testConfig(t))
 	c, err := s.conn(t.Context())
@@ -196,6 +249,20 @@ func TestReconnect(t *testing.T) {
 	}
 	if err := s.Put(ctx, "b", strings.NewReader("y"), 1, nil); err != nil {
 		t.Fatalf("Put after reconnect: %v", err)
+	}
+	// Every session moved to the new connection.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.p.ssh == c.ssh {
+		t.Fatal("no new SSH connection")
+	}
+	if len(s.p.conns) != DefaultSessions {
+		t.Errorf("%d sessions after reconnect, want %d", len(s.p.conns), DefaultSessions)
+	}
+	for _, sc := range s.p.conns {
+		if sc.ssh != s.p.ssh || sc.dead() {
+			t.Error("a session is not on the new connection")
+		}
 	}
 }
 
@@ -268,6 +335,8 @@ func TestConfigErrors(t *testing.T) {
 		{"no auth", Config{Addr: "h", User: "u", HostKeys: []string{hk}}},
 		{"long root", Config{Addr: "h", User: "u", Password: "p", HostKeys: []string{hk}, Root: strings.Repeat("r", depot.MaxPrefixLength+1)}},
 		{"bad private key", Config{Addr: "h", User: "u", PrivateKey: []byte("not a key"), HostKeys: []string{hk}}},
+		{"negative sessions", Config{Addr: "h", User: "u", Password: "p", HostKeys: []string{hk}, Sessions: -1}},
+		{"too many sessions", Config{Addr: "h", User: "u", Password: "p", HostKeys: []string{hk}, Sessions: MaxSessions + 1}},
 	} {
 		if _, err := newStore(tc.cfg); err == nil {
 			t.Errorf("%s: accepted", tc.name)
