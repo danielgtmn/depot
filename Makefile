@@ -15,6 +15,7 @@ test-services:
 FUZZTIME ?= 1m
 fuzz:
 	go test -run '^$$' -fuzz '^FuzzValidName$$' -fuzztime $(FUZZTIME) .
+	go test -run '^$$' -fuzz '^FuzzPacket$$' -fuzztime $(FUZZTIME) ./sftp
 
 lint:
 	shellcheck scripts/*.sh && scripts/commit-type_test.sh && go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12

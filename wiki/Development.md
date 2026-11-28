@@ -20,6 +20,7 @@ CI runs `make test-services`, 30 seconds of each fuzz target, and checks that th
 ## Tests
 
 - `storetest` is the conformance suite. Every backend's `TestConformance` runs it. A new guarantee is a new test there, for all backends at once.
+- `FuzzPacket` feeds arbitrary server bytes to the SFTP packet reader and every response parser: no panics, no allocations beyond the limits.
 - `FuzzValidName` checks that every accepted name has the documented shape, and that every start of a valid name is a valid prefix.
 - The local backend's tests also check that no temporary file is left behind and that symbolic links do not lead out of the directory.
 - `scripts/test-services.sh start` starts the servers and prints the `DEPOT_TEST_*` variables the tests read (`eval "$(scripts/test-services.sh start)"`, then `go test ./s3/`). MinIO no longer publishes container images, so the script builds a pinned version from source once (about a minute) and runs it as a local process on port 19000; the cache is `~/.cache/depot-test`.

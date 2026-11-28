@@ -6,6 +6,7 @@
 - **Credentials stay in their config fields.** They are never part of a URL string, and config types redact them when printed with `%v` or logged. Errors carry the name and the server's message, never a key or a password.
 - **S3 credentials are never sent.** Requests carry an AWS Signature Version 4 made from them, with a SHA-256 of the body, so the service also detects changed uploads. Presigned URLs carry a signature too, limited to one blob, one method and at most seven days.
 - **Untrusted servers are untrusted.** Responses are read with size limits, and the parsers for them are fuzzed.
+- **SFTP host keys are always checked.** The server must present one of the configured keys; there is no option to skip the check. A mismatch is an error naming the key's fingerprint.
 
 ## What is up to you
 

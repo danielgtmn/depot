@@ -102,7 +102,9 @@ jobs:
         # A short run of every fuzz target on every change. Inputs that once
         # failed belong in testdata/fuzz/, where the test step above replays
         # them.
-        run: go test -run '^$' -fuzz '^FuzzValidName$' -fuzztime 30s .
+        run: |
+          go test -run '^$' -fuzz '^FuzzValidName$' -fuzztime 30s .
+          go test -run '^$' -fuzz '^FuzzPacket$' -fuzztime 30s ./sftp
       - name: Allowed dependencies
         # The standard library and golang.org/x/crypto (with the x/sys it
         # needs) only, see AGENTS.md. go.mod lists every module the build
