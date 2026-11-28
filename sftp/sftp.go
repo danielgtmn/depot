@@ -24,8 +24,11 @@
 // and Metadata are checked but not kept. A crashed Put can leave its
 // temporary file behind; RemoveTemp (depot.TempCleaner) deletes old ones.
 //
-// The store keeps one SSH connection, opened by New, and dials a new one
-// when it breaks. Close it when done.
+// The store keeps one SSH connection, opened by New, with Config.Sessions
+// SFTP sessions on it, and gives each operation the least busy session.
+// When the connection breaks, the next call dials a new one with all its
+// sessions; a single session that ends is replaced on the same connection.
+// Close the store when done.
 package sftp
 
 import (
@@ -77,7 +80,19 @@ type Config struct {
 	// Timeout limits connecting and the SSH handshake. Zero means 30
 	// seconds.
 	Timeout time.Duration
+	// Sessions is the number of SFTP sessions (channels on the one SSH
+	// connection) that operations are spread over, at most MaxSessions.
+	// Zero means DefaultSessions. If the server allows fewer per
+	// connection, the store uses as many as it gets.
+	Sessions int
 }
+
+// DefaultSessions is the number of SFTP sessions when Config.Sessions is
+// zero, and MaxSessions the largest number allowed.
+const (
+	DefaultSessions = 4
+	MaxSessions     = 64
+)
 
 const redacted = "REDACTED"
 
@@ -89,9 +104,9 @@ func (c Config) String() string {
 		}
 		return `""`
 	}
-	return fmt.Sprintf("sftp.Config{Addr:%q, User:%q, Password:%s, PrivateKey:%s, PrivateKeyPassphrase:%s, HostKeys:%d, Root:%q, Timeout:%v}",
+	return fmt.Sprintf("sftp.Config{Addr:%q, User:%q, Password:%s, PrivateKey:%s, PrivateKeyPassphrase:%s, HostKeys:%d, Root:%q, Timeout:%v, Sessions:%d}",
 		c.Addr, c.User, set(c.Password != ""), set(len(c.PrivateKey) > 0), set(c.PrivateKeyPassphrase != ""),
-		len(c.HostKeys), c.Root, c.Timeout)
+		len(c.HostKeys), c.Root, c.Timeout, c.Sessions)
 }
 
 // GoString is String, so %#v redacts as well.
@@ -103,14 +118,15 @@ const closeTimeout = 10 * time.Second
 
 // Store is a depot.Store on an SFTP server.
 type Store struct {
-	addr   string
-	user   string
-	root   string
-	sshCfg *ssh.ClientConfig
-	dialTO time.Duration
+	addr     string
+	user     string
+	root     string
+	sshCfg   *ssh.ClientConfig
+	dialTO   time.Duration
+	sessions int
 
 	mu     sync.Mutex
-	c      *conn
+	p      *pool
 	closed bool
 
 	// noPosixRename makes Put use the fallback for servers without the
@@ -204,6 +220,13 @@ func newStore(cfg Config) (*Store, error) {
 	if len(cfg.Root) > depot.MaxPrefixLength {
 		return nil, fmt.Errorf("sftp: Root longer than %d bytes", depot.MaxPrefixLength)
 	}
+	sessions := cfg.Sessions
+	if sessions == 0 {
+		sessions = DefaultSessions
+	}
+	if sessions < 0 || sessions > MaxSessions {
+		return nil, fmt.Errorf("sftp: Sessions %d not between 1 and %d", cfg.Sessions, MaxSessions)
+	}
 	root := path.Clean(cfg.Root)
 	if cfg.Root == "" {
 		root = "."
@@ -219,7 +242,8 @@ func newStore(cfg Config) (*Store, error) {
 			HostKeyAlgorithms: algos,
 			Timeout:           timeout,
 		},
-		dialTO: timeout,
+		dialTO:   timeout,
+		sessions: sessions,
 	}, nil
 }
 
@@ -276,14 +300,15 @@ func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
-	if s.c != nil {
-		s.c.close()
-		s.c = nil
+	if s.p != nil {
+		s.p.close()
+		s.p = nil
 	}
 	return nil
 }
 
-// conn returns the live connection, dialing a new one if needed.
+// conn returns the least busy live session, dialing a new connection
+// with all its sessions if the old one broke.
 func (s *Store) conn(ctx context.Context) (*conn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -293,19 +318,25 @@ func (s *Store) conn(ctx context.Context) (*conn, error) {
 	if s.closed {
 		return nil, errors.New("sftp: store is closed")
 	}
-	if s.c != nil && !s.c.dead() {
-		return s.c, nil
+	if s.p != nil && s.p.alive() {
+		if c, err := s.p.pick(); err == nil {
+			return c, nil
+		}
+		// The connection may have died just now: start over.
 	}
-	s.c = nil
-	c, err := s.dial(ctx)
+	if s.p != nil {
+		s.p.close()
+		s.p = nil
+	}
+	p, err := s.dial(ctx)
 	if err != nil {
 		return nil, err
 	}
-	s.c = c
-	return c, nil
+	s.p = p
+	return p.pick()
 }
 
-func (s *Store) dial(ctx context.Context) (*conn, error) {
+func (s *Store) dial(ctx context.Context) (*pool, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.dialTO)
 	defer cancel()
 	var d net.Dialer
@@ -333,12 +364,12 @@ func (s *Store) dial(ctx context.Context) (*conn, error) {
 	}
 	nc.SetDeadline(time.Time{})
 	client := ssh.NewClient(sc, chans, reqs)
-	c, err := newConn(client)
+	p, err := newPool(client, s.sessions)
 	if err != nil {
 		client.Close()
 		return nil, err
 	}
-	return c, nil
+	return p, nil
 }
 
 // retry runs fn on a connection, and once more on a new connection if the
