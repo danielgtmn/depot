@@ -11,13 +11,14 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// errConnLost marks errors after which the connection is unusable; the
-// store dials a new one on the next call.
+// errConnLost marks errors after which the session (or the whole SSH
+// connection) is unusable; the store opens a new one on the next call.
 var errConnLost = errors.New("sftp: connection lost")
 
-// conn is one SFTP session over an SSH connection. Requests carry ids; a
-// dispatcher goroutine hands each response to the waiting request, so many
-// requests can be in flight at once.
+// conn is one SFTP session: a channel on an SSH connection that several
+// sessions may share. Requests carry ids; a dispatcher goroutine hands each
+// response to the waiting request, so many requests can be in flight at
+// once.
 type conn struct {
 	ssh  *ssh.Client
 	sess *ssh.Session
@@ -31,6 +32,7 @@ type conn struct {
 	err     error // set once the connection is dead
 
 	posixRename bool
+	hardlink    bool
 	done        chan struct{}
 }
 
@@ -89,6 +91,7 @@ func newConn(client *ssh.Client) (*conn, error) {
 		w:           w,
 		pending:     map[uint32]chan response{},
 		posixRename: ext["posix-rename@openssh.com"] == "1",
+		hardlink:    ext["hardlink@openssh.com"] == "1",
 		done:        make(chan struct{}),
 	}
 	go c.dispatch(r)
@@ -117,8 +120,8 @@ func (c *conn) dispatch(r io.Reader) {
 	}
 }
 
-// kill marks the connection dead, fails every waiting request and closes
-// the SSH connection.
+// kill marks the session dead, fails every waiting request and closes the
+// session's channel. The SSH connection is the pool's to close.
 func (c *conn) kill(err error) {
 	c.mu.Lock()
 	if c.err != nil {
@@ -134,7 +137,6 @@ func (c *conn) kill(err error) {
 	}
 	close(c.done)
 	c.sess.Close()
-	c.ssh.Close()
 }
 
 func (c *conn) dead() bool {
@@ -144,6 +146,14 @@ func (c *conn) dead() bool {
 }
 
 func (c *conn) close() { c.kill(fmt.Errorf("%w: closed", errConnLost)) }
+
+// load is the number of requests in flight, for picking the least busy
+// session.
+func (c *conn) load() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.pending)
+}
 
 // call is a request in flight.
 type call struct {
@@ -315,6 +325,14 @@ func (c *conn) rename(ctx context.Context, oldPath, newPath string) error {
 func (c *conn) posixRenameTo(ctx context.Context, oldPath, newPath string) error {
 	return c.status(ctx, fxpExtended, func(e *encoder) {
 		e.str("posix-rename@openssh.com").str(oldPath).str(newPath)
+	})
+}
+
+// hardlinkTo makes newPath a hard link to oldPath (OpenSSH extension). Like
+// link(2) it fails if newPath exists.
+func (c *conn) hardlinkTo(ctx context.Context, oldPath, newPath string) error {
+	return c.status(ctx, fxpExtended, func(e *encoder) {
+		e.str("hardlink@openssh.com").str(oldPath).str(newPath)
 	})
 }
 

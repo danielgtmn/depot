@@ -58,4 +58,7 @@ go test -tags live -run Live -v ./azblob/
 
 `DEPOT_LIVE_AZURE_SAS` instead of `_KEY` tests a SAS token.
 
-Run them before relying on a new provider, and after changes to the S3 or Azure client.
+
+For an SFTP server, set `DEPOT_LIVE_SFTP_ADDR`, `_USER`, `_PASSWORD` (or `_KEY`, a key file), `_HOSTKEY` and `_ROOT` (see `sftp/live_test.go`) and run `go test -tags live -run Live -v ./sftp/`. `TestLiveServer` logs which extensions the server offers; `TestLiveConformanceWithoutHardlink` shows whether its plain rename is safe for PutNew.
+
+Run them before relying on a new provider, and after changes to the S3, SFTP or Azure client.

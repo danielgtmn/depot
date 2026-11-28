@@ -12,6 +12,7 @@ import (
 	"path"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -21,7 +22,7 @@ import (
 
 // testConfig reads the SFTP server from the environment, as printed by
 // scripts/test-services.sh, and skips the test if there is none.
-func testConfig(t *testing.T) Config {
+func testConfig(t testing.TB) Config {
 	t.Helper()
 	addr := os.Getenv("DEPOT_TEST_SFTP_ADDR")
 	if addr == "" {
@@ -42,7 +43,7 @@ func testConfig(t *testing.T) Config {
 
 // newTestStore returns a store in a new, empty directory below the
 // configured root, removed again when the test ends.
-func newTestStore(t *testing.T, cfg Config) *Store {
+func newTestStore(t testing.TB, cfg Config) *Store {
 	t.Helper()
 	ctx := context.Background()
 	base, err := New(ctx, cfg)
@@ -123,6 +124,94 @@ func TestConformanceWithoutPosixRename(t *testing.T) {
 	})
 }
 
+// Servers without hardlink@openssh.com get PutNew by plain rename.
+func TestConformanceWithoutHardlink(t *testing.T) {
+	cfg := testConfig(t)
+	storetest.Run(t, func(t *testing.T) depot.Store {
+		s := newTestStore(t, cfg)
+		s.noHardlink = true
+		return s
+	})
+}
+
+func TestServerHasHardlink(t *testing.T) {
+	s := newTestStore(t, testConfig(t))
+	c, err := s.conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.hardlink {
+		t.Fatal("OpenSSH test server does not advertise hardlink@openssh.com")
+	}
+	// The extension refuses an existing target, which PutNew relies on.
+	ctx := t.Context()
+	if err := s.PutNew(ctx, "lock", strings.NewReader("x"), 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.hardlinkTo(ctx, s.path("lock"), s.path("lock2")); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.hardlinkTo(ctx, s.path("lock2"), s.path("lock")); err == nil {
+		t.Error("hardlink onto an existing name succeeded")
+	}
+	if err := s.Delete(ctx, "lock2"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// One session is the old behaviour, and must keep working.
+func TestConformanceOneSession(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.Sessions = 1
+	storetest.Run(t, func(t *testing.T) depot.Store { return newTestStore(t, cfg) })
+}
+
+// Operations are spread over all sessions of the one SSH connection.
+func TestSessions(t *testing.T) {
+	cfg := testConfig(t)
+	cfg.Sessions = 3
+	s := newTestStore(t, cfg)
+	ctx := t.Context()
+	seen := map[*conn]bool{}
+	for range 3 {
+		c, err := s.conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen[c] = true
+	}
+	if len(seen) != 3 {
+		t.Fatalf("3 idle picks gave %d sessions, want 3", len(seen))
+	}
+	for c := range seen {
+		if c.ssh != s.p.ssh {
+			t.Error("a session is on another SSH connection")
+		}
+	}
+
+	// One session ends: it is replaced on the same connection.
+	s.mu.Lock()
+	client, dead := s.p.ssh, s.p.conns[1]
+	s.mu.Unlock()
+	dead.sess.Close()
+	<-dead.done
+	for i := range 6 {
+		if err := s.Put(ctx, fmt.Sprintf("after-session/%d", i), strings.NewReader("x"), 1, nil); err != nil {
+			t.Fatalf("Put after a session ended: %v", err)
+		}
+	}
+	s.mu.Lock()
+	if s.p.ssh != client {
+		t.Error("the SSH connection was replaced for one lost session")
+	}
+	for _, c := range s.p.conns {
+		if c == dead || c.dead() {
+			t.Error("the lost session is still in the pool")
+		}
+	}
+	s.mu.Unlock()
+}
+
 func TestServerHasPosixRename(t *testing.T) {
 	s := newTestStore(t, testConfig(t))
 	c, err := s.conn(t.Context())
@@ -160,6 +249,20 @@ func TestReconnect(t *testing.T) {
 	}
 	if err := s.Put(ctx, "b", strings.NewReader("y"), 1, nil); err != nil {
 		t.Fatalf("Put after reconnect: %v", err)
+	}
+	// Every session moved to the new connection.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.p.ssh == c.ssh {
+		t.Fatal("no new SSH connection")
+	}
+	if len(s.p.conns) != DefaultSessions {
+		t.Errorf("%d sessions after reconnect, want %d", len(s.p.conns), DefaultSessions)
+	}
+	for _, sc := range s.p.conns {
+		if sc.ssh != s.p.ssh || sc.dead() {
+			t.Error("a session is not on the new connection")
+		}
 	}
 }
 
@@ -232,6 +335,8 @@ func TestConfigErrors(t *testing.T) {
 		{"no auth", Config{Addr: "h", User: "u", HostKeys: []string{hk}}},
 		{"long root", Config{Addr: "h", User: "u", Password: "p", HostKeys: []string{hk}, Root: strings.Repeat("r", depot.MaxPrefixLength+1)}},
 		{"bad private key", Config{Addr: "h", User: "u", PrivateKey: []byte("not a key"), HostKeys: []string{hk}}},
+		{"negative sessions", Config{Addr: "h", User: "u", Password: "p", HostKeys: []string{hk}, Sessions: -1}},
+		{"too many sessions", Config{Addr: "h", User: "u", Password: "p", HostKeys: []string{hk}, Sessions: MaxSessions + 1}},
 	} {
 		if _, err := newStore(tc.cfg); err == nil {
 			t.Errorf("%s: accepted", tc.name)
@@ -269,4 +374,90 @@ func rsaHostKey(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k)))
+}
+
+// RemoveTemp deletes old temporary files and the directories they leave
+// empty, and nothing else.
+func TestRemoveTemp(t *testing.T) {
+	s := newTestStore(t, testConfig(t))
+	ctx := t.Context()
+	c, err := s.conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-2 * time.Hour)
+	file := func(p string, mtime time.Time) {
+		t.Helper()
+		full := s.path(p)
+		if err := s.mkdirAll(ctx, c, path.Dir(full)); err != nil {
+			t.Fatal(err)
+		}
+		h, err := c.open(ctx, full, fxfWrite|fxfCreat|fxfTrunc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.writeAll(ctx, h, strings.NewReader("x")); err != nil {
+			t.Fatal(err)
+		}
+		if err := c.closeHandle(ctx, h); err != nil {
+			t.Fatal(err)
+		}
+		// SSH_FXP_SETSTAT with only the times.
+		const fxpSetstat = 9
+		if err := c.status(ctx, fxpSetstat, func(e *encoder) {
+			e.str(full).u32(attrTime).u32(uint32(mtime.Unix())).u32(uint32(mtime.Unix()))
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := depot.ReservedPrefix
+	gone := []string{r + "tmp-old", "x/y/" + r + "tmp-old"}
+	kept := []string{
+		"blob", "d/blob", // blobs, old ones too
+		".hidden", "with space", "a" + r + "tmp", // foreign files
+		"d/" + r + "dir/" + r + "tmp-old", // inside a directory depot did not make
+	}
+	fresh := "d/" + r + "tmp-fresh" // a running Put
+	for _, p := range append(gone, kept...) {
+		file(p, old)
+	}
+	file(fresh, time.Now())
+	// A symbolic link to the directory depot did not make: not followed.
+	// (OpenSSH takes the target first, against the draft.)
+	const fxpSymlink = 20
+	if err := c.status(ctx, fxpSymlink, func(e *encoder) {
+		e.str("d/" + r + "dir").str(s.path("link"))
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := s.RemoveTemp(ctx, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != len(gone) {
+		t.Errorf("RemoveTemp removed %d files, want %d", n, len(gone))
+	}
+	for _, p := range gone {
+		if _, err := c.lstat(ctx, s.path(p)); err == nil {
+			t.Errorf("%s was not removed", p)
+		}
+	}
+	for _, p := range append(kept, fresh) {
+		if _, err := c.lstat(ctx, s.path(p)); err != nil {
+			t.Errorf("%s was removed: %v", p, err)
+		}
+	}
+	if _, err := c.lstat(ctx, s.path("x")); err == nil {
+		t.Error("the directories left empty were not removed")
+	}
+	// The test cleanup reports temporary files as left behind by Put.
+	for _, p := range []string{fresh, "a" + r + "tmp", "d/" + r + "dir/" + r + "tmp-old"} {
+		if err := c.remove(ctx, s.path(p)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := c.rmdir(ctx, s.path("d/"+r+"dir")); err != nil {
+		t.Fatal(err)
+	}
 }

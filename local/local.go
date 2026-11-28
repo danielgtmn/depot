@@ -9,7 +9,8 @@
 // depot.ReservedPrefix), syncs it and renames it into place. PutNew links
 // the temporary file to the target, which fails if the target exists, so
 // it needs a file system with hard links (not FAT or exFAT). Delete removes
-// directories that became empty.
+// directories that became empty. A crashed Put can leave its temporary
+// file behind; RemoveTemp (depot.TempCleaner) deletes old ones.
 //
 // File systems are not object stores: a name cannot be both a blob and a
 // directory, so "a" and "a/b" cannot both exist, and on case-insensitive
@@ -30,6 +31,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/danielgtmn/depot"
 	"github.com/danielgtmn/depot/internal/blobio"
@@ -40,7 +42,10 @@ type Store struct {
 	root *os.Root
 }
 
-var _ depot.Store = (*Store)(nil)
+var (
+	_ depot.Store       = (*Store)(nil)
+	_ depot.TempCleaner = (*Store)(nil)
+)
 
 // New opens the existing directory dir as a store. It does not create
 // dir: a missing directory, such as an unmounted disk, is an error rather
@@ -303,6 +308,72 @@ func (s *Store) Delete(ctx context.Context, name string) error {
 		}
 	}
 	return nil
+}
+
+// RemoveTemp implements depot.TempCleaner: it deletes temporary files
+// older than age that a crashed Put left behind, and directories that
+// became empty.
+func (s *Store) RemoveTemp(ctx context.Context, age time.Duration) (int, error) {
+	if age <= 0 {
+		return 0, fmt.Errorf("local: RemoveTemp: age %v is not positive", age)
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	cutoff := time.Now().Add(-age)
+	n := 0
+	var dirs []string
+	err := fs.WalkDir(s.root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil // removed while walking
+			}
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !strings.HasPrefix(d.Name(), depot.ReservedPrefix) {
+			return nil
+		}
+		if d.IsDir() {
+			return fs.SkipDir // not made by depot
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		fi, err := d.Info()
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		if !fi.ModTime().Before(cutoff) {
+			return nil
+		}
+		if err := s.root.Remove(osPath(p)); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				return nil
+			}
+			return err
+		}
+		n++
+		dirs = append(dirs, path.Dir(p))
+		return nil
+	})
+	// Remove directories that became empty, as Delete does.
+	for _, dir := range dirs {
+		for d := dir; d != "."; d = path.Dir(d) {
+			if s.root.Remove(osPath(d)) != nil {
+				break
+			}
+		}
+	}
+	if err != nil {
+		return n, fmt.Errorf("local: RemoveTemp: %w", err)
+	}
+	return n, nil
 }
 
 func check(ctx context.Context, name string) error {

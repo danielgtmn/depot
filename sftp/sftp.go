@@ -11,14 +11,24 @@
 // the posix-rename@openssh.com extension (OpenSSH, Hetzner Storage Boxes)
 // the rename replaces the old file atomically; elsewhere Put removes the
 // old file first, so for a moment the name is missing (never half-written).
-// PutNew uses the plain SFTP rename, which refuses to replace an existing
-// file. Delete removes directories that became empty, up to Root.
+// PutNew must never replace an existing file. Where the server offers the
+// hardlink@openssh.com extension (OpenSSH), PutNew links the temporary file
+// to the target, which fails if the target exists, and then removes the
+// temporary name. Elsewhere it uses the plain SFTP rename, which the
+// protocol says refuses an existing target; a server that implements it as
+// POSIX rename(2) would overwrite instead, so PutNew is only a safe lock on
+// such servers if they offer the extension. Delete removes directories
+// that became empty, up to Root.
 //
 // As with package local, "a" and "a/b" cannot both exist, and ContentType
-// and Metadata are checked but not kept.
+// and Metadata are checked but not kept. A crashed Put can leave its
+// temporary file behind; RemoveTemp (depot.TempCleaner) deletes old ones.
 //
-// The store keeps one SSH connection, opened by New, and dials a new one
-// when it breaks. Close it when done.
+// The store keeps one SSH connection, opened by New, with Config.Sessions
+// SFTP sessions on it, and gives each operation the least busy session.
+// When the connection breaks, the next call dials a new one with all its
+// sessions; a single session that ends is replaced on the same connection.
+// Close the store when done.
 package sftp
 
 import (
@@ -70,7 +80,19 @@ type Config struct {
 	// Timeout limits connecting and the SSH handshake. Zero means 30
 	// seconds.
 	Timeout time.Duration
+	// Sessions is the number of SFTP sessions (channels on the one SSH
+	// connection) that operations are spread over, at most MaxSessions.
+	// Zero means DefaultSessions. If the server allows fewer per
+	// connection, the store uses as many as it gets.
+	Sessions int
 }
+
+// DefaultSessions is the number of SFTP sessions when Config.Sessions is
+// zero, and MaxSessions the largest number allowed.
+const (
+	DefaultSessions = 4
+	MaxSessions     = 64
+)
 
 const redacted = "REDACTED"
 
@@ -82,9 +104,9 @@ func (c Config) String() string {
 		}
 		return `""`
 	}
-	return fmt.Sprintf("sftp.Config{Addr:%q, User:%q, Password:%s, PrivateKey:%s, PrivateKeyPassphrase:%s, HostKeys:%d, Root:%q, Timeout:%v}",
+	return fmt.Sprintf("sftp.Config{Addr:%q, User:%q, Password:%s, PrivateKey:%s, PrivateKeyPassphrase:%s, HostKeys:%d, Root:%q, Timeout:%v, Sessions:%d}",
 		c.Addr, c.User, set(c.Password != ""), set(len(c.PrivateKey) > 0), set(c.PrivateKeyPassphrase != ""),
-		len(c.HostKeys), c.Root, c.Timeout)
+		len(c.HostKeys), c.Root, c.Timeout, c.Sessions)
 }
 
 // GoString is String, so %#v redacts as well.
@@ -96,22 +118,28 @@ const closeTimeout = 10 * time.Second
 
 // Store is a depot.Store on an SFTP server.
 type Store struct {
-	addr   string
-	user   string
-	root   string
-	sshCfg *ssh.ClientConfig
-	dialTO time.Duration
+	addr     string
+	user     string
+	root     string
+	sshCfg   *ssh.ClientConfig
+	dialTO   time.Duration
+	sessions int
 
 	mu     sync.Mutex
-	c      *conn
+	p      *pool
 	closed bool
 
 	// noPosixRename makes Put use the fallback for servers without the
-	// posix-rename extension. For tests.
+	// posix-rename extension, and noHardlink makes PutNew use the plain
+	// rename instead of hardlink. For tests.
 	noPosixRename bool
+	noHardlink    bool
 }
 
-var _ depot.Store = (*Store)(nil)
+var (
+	_ depot.Store       = (*Store)(nil)
+	_ depot.TempCleaner = (*Store)(nil)
+)
 
 // String describes the store without credentials.
 func (s *Store) String() string {
@@ -192,6 +220,13 @@ func newStore(cfg Config) (*Store, error) {
 	if len(cfg.Root) > depot.MaxPrefixLength {
 		return nil, fmt.Errorf("sftp: Root longer than %d bytes", depot.MaxPrefixLength)
 	}
+	sessions := cfg.Sessions
+	if sessions == 0 {
+		sessions = DefaultSessions
+	}
+	if sessions < 0 || sessions > MaxSessions {
+		return nil, fmt.Errorf("sftp: Sessions %d not between 1 and %d", cfg.Sessions, MaxSessions)
+	}
 	root := path.Clean(cfg.Root)
 	if cfg.Root == "" {
 		root = "."
@@ -207,7 +242,8 @@ func newStore(cfg Config) (*Store, error) {
 			HostKeyAlgorithms: algos,
 			Timeout:           timeout,
 		},
-		dialTO: timeout,
+		dialTO:   timeout,
+		sessions: sessions,
 	}, nil
 }
 
@@ -264,14 +300,15 @@ func (s *Store) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.closed = true
-	if s.c != nil {
-		s.c.close()
-		s.c = nil
+	if s.p != nil {
+		s.p.close()
+		s.p = nil
 	}
 	return nil
 }
 
-// conn returns the live connection, dialing a new one if needed.
+// conn returns the least busy live session, dialing a new connection
+// with all its sessions if the old one broke.
 func (s *Store) conn(ctx context.Context) (*conn, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -281,19 +318,25 @@ func (s *Store) conn(ctx context.Context) (*conn, error) {
 	if s.closed {
 		return nil, errors.New("sftp: store is closed")
 	}
-	if s.c != nil && !s.c.dead() {
-		return s.c, nil
+	if s.p != nil && s.p.alive() {
+		if c, err := s.p.pick(); err == nil {
+			return c, nil
+		}
+		// The connection may have died just now: start over.
 	}
-	s.c = nil
-	c, err := s.dial(ctx)
+	if s.p != nil {
+		s.p.close()
+		s.p = nil
+	}
+	p, err := s.dial(ctx)
 	if err != nil {
 		return nil, err
 	}
-	s.c = c
-	return c, nil
+	s.p = p
+	return p.pick()
 }
 
-func (s *Store) dial(ctx context.Context) (*conn, error) {
+func (s *Store) dial(ctx context.Context) (*pool, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.dialTO)
 	defer cancel()
 	var d net.Dialer
@@ -321,12 +364,12 @@ func (s *Store) dial(ctx context.Context) (*conn, error) {
 	}
 	nc.SetDeadline(time.Time{})
 	client := ssh.NewClient(sc, chans, reqs)
-	c, err := newConn(client)
+	p, err := newPool(client, s.sessions)
 	if err != nil {
 		client.Close()
 		return nil, err
 	}
-	return c, nil
+	return p, nil
 }
 
 // retry runs fn on a connection, and once more on a new connection if the
@@ -416,13 +459,7 @@ func (s *Store) put(ctx context.Context, name string, r io.Reader, size int64, o
 		return err
 	}
 	if exclusive {
-		if err := c.rename(ctx, tmp, target); err != nil {
-			if _, serr := c.lstat(ctx, target); serr == nil {
-				return fmt.Errorf("sftp: %q: %w", name, depot.ErrExists)
-			}
-			return wrap("put", name, err)
-		}
-		return nil
+		return s.putNew(ctx, c, name, tmp, target)
 	}
 	if c.posixRename && !s.noPosixRename {
 		if err := c.posixRenameTo(ctx, tmp, target); err != nil {
@@ -446,6 +483,46 @@ func (s *Store) put(ctx context.Context, name string, r io.Reader, size int64, o
 		}
 	}
 	return wrap("put", name, err)
+}
+
+// putNew moves the written temporary file tmp to target, unless target
+// exists. A plain SFTP v3 rename must refuse an existing target, but a
+// server that implements it with POSIX rename(2) overwrites instead. So
+// where the server offers hardlink@openssh.com, which fails on an existing
+// target like link(2) on every server, the temporary file is linked to the
+// target and then removed. The plain rename is the fallback for servers
+// without the extension, or whose file system has no hard links.
+func (s *Store) putNew(ctx context.Context, c *conn, name, tmp, target string) error {
+	exists := func(err error) error {
+		if _, serr := c.lstat(ctx, target); serr == nil {
+			return fmt.Errorf("sftp: %q: %w", name, depot.ErrExists)
+		}
+		return wrap("put", name, err)
+	}
+	if c.hardlink && !s.noHardlink {
+		err := c.hardlinkTo(ctx, tmp, target)
+		if err == nil {
+			// The blob is stored. If removing the temporary name fails,
+			// it is left behind like after a crash (List ignores it).
+			cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
+			c.remove(cctx, tmp)
+			cancel()
+			return nil
+		}
+		var se *statusError
+		if !errors.As(err, &se) || ctx.Err() != nil {
+			return wrap("put", name, err)
+		}
+		if err := exists(err); errors.Is(err, depot.ErrExists) {
+			return err
+		}
+		// The link failed with the target free: no hard links on this
+		// file system. The rename decides.
+	}
+	if err := c.rename(ctx, tmp, target); err != nil {
+		return exists(err)
+	}
+	return nil
 }
 
 // createTemp opens a new temporary file in dir for writing, creating dir
@@ -631,6 +708,85 @@ func (s *Store) walk(ctx context.Context, c *conn, dir, prefix string, fn func(d
 		}
 	}
 	return nil
+}
+
+// RemoveTemp implements depot.TempCleaner: it deletes temporary files
+// older than age that a crashed Put left behind, and directories that
+// became empty. The age is measured against the server's modification
+// times with the local clock, so leave room for clock skew.
+func (s *Store) RemoveTemp(ctx context.Context, age time.Duration) (int, error) {
+	if age <= 0 {
+		return 0, fmt.Errorf("sftp: RemoveTemp: age %v is not positive", age)
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
+	c, err := s.conn(ctx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	_, err = s.removeTemp(ctx, c, "", time.Now().Add(-age), &n)
+	return n, err
+}
+
+// removeTemp deletes old temporary files in dir (a name relative to the
+// root, "" for the root) and below, and dir itself if that leaves it
+// empty, which it reports.
+func (s *Store) removeTemp(ctx context.Context, c *conn, dir string, cutoff time.Time, n *int) (bool, error) {
+	entries, err := c.readDir(ctx, path.Join(s.root, dir))
+	if err != nil {
+		if dir != "" && isStatus(err, fxNoSuchFile) {
+			return false, nil // removed meanwhile
+		}
+		return false, fmt.Errorf("sftp: RemoveTemp %q: %w", dir, err)
+	}
+	removed := false
+	for _, e := range entries {
+		if err := ctx.Err(); err != nil {
+			return false, err
+		}
+		if strings.Contains(e.name, "/") {
+			continue
+		}
+		p := path.Join(dir, e.name)
+		a := e.attrs
+		if a.flags&attrPerm == 0 {
+			// The server left out the type: ask.
+			if a, err = c.lstat(ctx, path.Join(s.root, p)); err != nil {
+				continue
+			}
+		}
+		temp := strings.HasPrefix(e.name, depot.ReservedPrefix)
+		switch {
+		case a.isDir() && !temp:
+			// READDIR may describe what a symbolic link points to: make
+			// sure this is a directory below the root, not a way out.
+			if la, err := c.lstat(ctx, path.Join(s.root, p)); err != nil || !la.isDir() {
+				continue
+			}
+			emptied, err := s.removeTemp(ctx, c, p, cutoff, n)
+			if err != nil {
+				return false, err
+			}
+			removed = removed || emptied
+		case a.isRegular() && temp && a.flags&attrTime != 0 && time.Unix(int64(a.mtime), 0).Before(cutoff):
+			if err := c.remove(ctx, path.Join(s.root, p)); err != nil {
+				if isStatus(err, fxNoSuchFile) {
+					continue
+				}
+				return false, fmt.Errorf("sftp: RemoveTemp %q: %w", p, err)
+			}
+			*n++
+			removed = true
+		}
+	}
+	// Like Delete, remove a directory that this left empty; rmdir fails
+	// if it is not.
+	if removed && dir != "" {
+		return c.rmdir(ctx, path.Join(s.root, dir)) == nil, nil
+	}
+	return false, nil
 }
 
 // Delete implements depot.Store.

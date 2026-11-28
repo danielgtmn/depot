@@ -69,6 +69,7 @@ func Run(t *testing.T, newStore func(t *testing.T) depot.Store) {
 		{"ContextCanceled", testContextCanceled},
 		{"ContextCanceledDuringPut", testContextCanceledDuringPut},
 		{"ContextCanceledDuringGet", testContextCanceledDuringGet},
+		{"RemoveTemp", testRemoveTemp},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -919,5 +920,87 @@ func testContextCanceledDuringGet(t *testing.T, s depot.Store) {
 	_, err = io.ReadAll(rc)
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("reading after cancel = %v, want context.Canceled", err)
+	}
+}
+
+// pausingReader delivers the first half of data, closes started and waits
+// for release before it delivers the rest.
+type pausingReader struct {
+	data     []byte
+	started  chan struct{}
+	release  chan struct{}
+	pos      int
+	isPaused bool
+}
+
+func (p *pausingReader) Read(b []byte) (int, error) {
+	if p.pos >= len(p.data) {
+		return 0, io.EOF
+	}
+	half := len(p.data) / 2
+	if p.pos >= half && !p.isPaused {
+		p.isPaused = true
+		close(p.started)
+		<-p.release
+	}
+	end := len(p.data)
+	if p.pos < half {
+		end = half
+	}
+	n := copy(b, p.data[p.pos:end])
+	p.pos += n
+	return n, nil
+}
+
+// testRemoveTemp checks depot.TempCleaner, for backends that have it: it
+// never removes blobs, and it leaves the temporary file of a running Put
+// alone. Tests with old temporary files are backend-specific, since only
+// the backend knows where they are.
+func testRemoveTemp(t *testing.T, s depot.Store) {
+	tc, ok := s.(depot.TempCleaner)
+	if !ok {
+		t.Skip("the store is no depot.TempCleaner")
+	}
+	c := ctx(t)
+	a, b := randomBytes(100), randomBytes(200)
+	put(t, s, "a", a)
+	put(t, s, "dir/sub/b", b)
+	for _, age := range []time.Duration{0, -time.Hour} {
+		if _, err := tc.RemoveTemp(c, age); err == nil {
+			t.Errorf("RemoveTemp(%v) succeeded, want an error", age)
+		}
+	}
+
+	// A Put that is halfway through while RemoveTemp runs.
+	slow := randomBytes(256 << 10)
+	r := &pausingReader{data: slow, started: make(chan struct{}), release: make(chan struct{})}
+	done := make(chan error, 1)
+	go func() { done <- s.Put(c, "dir/slow", r, int64(len(slow)), nil) }()
+	select {
+	case <-r.started:
+	case err := <-done:
+		t.Fatalf("Put returned before reading everything: %v", err)
+	}
+	n, err := tc.RemoveTemp(c, time.Minute)
+	close(r.release)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Errorf("RemoveTemp(1m) removed %d files, want 0", n)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("Put while RemoveTemp ran: %v", err)
+	}
+
+	// Without temporary files, nothing goes, whatever the age.
+	if n, err := tc.RemoveTemp(c, time.Nanosecond); err != nil || n != 0 {
+		t.Errorf("RemoveTemp(1ns) = %d, %v; want 0, nil", n, err)
+	}
+	wantContent(t, s, "a", a)
+	wantContent(t, s, "dir/sub/b", b)
+	wantContent(t, s, "dir/slow", slow)
+	if got := names(list(t, s, "")); !slices.Equal(got, []string{"a", "dir/slow", "dir/sub/b"}) {
+		t.Errorf("List = %q, want [a dir/slow dir/sub/b]", got)
 	}
 }
