@@ -87,15 +87,20 @@ func TestMultipartParallel(t *testing.T) {
 // other parts canceled and the source no longer read.
 func TestMultipartPartFails(t *testing.T) {
 	f, s := newFakeS3(t)
+	src := &countingReader{r: bytes.NewReader(make([]byte, 50*MinPartSize))}
+	var readAtFailure atomic.Int64
 	f.before = func(kind string, w http.ResponseWriter, r *http.Request) bool {
 		if kind == "PART" && r.URL.Query().Get("partNumber") == "2" {
+			// Other parts may finish (and free their buffers for more
+			// reading) before this answer arrives, depending on timing;
+			// what counts is how much is read after it.
+			readAtFailure.Store(src.n.Load())
 			w.WriteHeader(403)
 			io.WriteString(w, errorXML("AccessDenied"))
 			return true
 		}
 		return false
 	}
-	src := &countingReader{r: bytes.NewReader(make([]byte, 50*MinPartSize))}
 	err := s.Put(t.Context(), "big", src, depot.UnknownSize, nil)
 	var se *Error
 	if !errors.As(err, &se) || se.Code != "AccessDenied" {
@@ -110,8 +115,9 @@ func TestMultipartPartFails(t *testing.T) {
 	if f.count("COMPLETE") != 0 {
 		t.Error("upload completed")
 	}
-	// At most the buffers in flight were filled after part 2 failed.
-	if n := src.n.Load(); n > int64(2+DefaultConcurrency)*MinPartSize {
+	// After part 2 failed, at most the buffers in flight and the one being
+	// read were filled.
+	if n := src.n.Load() - readAtFailure.Load(); n > int64(1+DefaultConcurrency)*MinPartSize {
 		t.Errorf("read %d bytes of the source after the failure", n)
 	}
 }

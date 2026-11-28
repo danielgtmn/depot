@@ -65,6 +65,7 @@ func Run(t *testing.T, newStore func(t *testing.T) depot.Store) {
 		{"List", testList},
 		{"ListPagination", testListPagination},
 		{"Concurrent", testConcurrent},
+		{"ConcurrentPutDeleteInFolder", testConcurrentPutDeleteInFolder},
 		{"Large", testLarge},
 		{"ContextCanceled", testContextCanceled},
 		{"ContextCanceledDuringPut", testContextCanceledDuringPut},
@@ -735,6 +736,52 @@ func parallel(t *testing.T, n int, fn func(i int) error) {
 	close(errs)
 	for err := range errs {
 		t.Fatal(err)
+	}
+}
+
+// testConcurrentPutDeleteInFolder writes and deletes blobs in one folder
+// from many goroutines at once, with no other blob in it. File-based
+// backends remove a folder when its last blob is deleted, so writes race
+// with that removal; every write must still succeed (#23).
+func testConcurrentPutDeleteInFolder(t *testing.T, s depot.Store) {
+	rounds := 40
+	if testing.Short() {
+		rounds = 10
+	}
+	const workers = 8
+	var wg sync.WaitGroup
+	errs := make(chan error, workers)
+	for w := range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range rounds {
+				name := fmt.Sprintf("locks/w%d-%d", w, i)
+				var err error
+				if i%2 == 0 {
+					err = s.PutNew(ctx(t), name, strings.NewReader("lock"), 4, nil)
+				} else {
+					err = s.Put(ctx(t), "locks/sub/"+name[len("locks/"):], strings.NewReader("lock"), 4, nil)
+					name = "locks/sub/" + name[len("locks/"):]
+				}
+				if err != nil {
+					errs <- fmt.Errorf("write %s: %w", name, err)
+					return
+				}
+				if err := s.Delete(ctx(t), name); err != nil {
+					errs <- fmt.Errorf("delete %s: %w", name, err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	if got := list(t, s, ""); len(got) != 0 {
+		t.Errorf("List after deleting everything = %q", names(got))
 	}
 }
 

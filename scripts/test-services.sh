@@ -26,13 +26,13 @@ minio_version=${MINIO_VERSION:-v0.0.0-20260212201848-7aac2a2c5b7c}
 minio_port=${DEPOT_TEST_MINIO_PORT:-19000}
 
 sftp_port=${DEPOT_TEST_SFTP_PORT:-2222}
-sftp_name=depot-test-sftp
+sftp_name=${DEPOT_TEST_SFTP_NAME:-depot-test-sftp}
 # atmoz/sftp runs OpenSSH's internal-sftp. Only amd64 images exist; on
 # other machines Docker emulates it.
 sftp_image=atmoz/sftp:alpine@sha256:c5fb9e4beb8b7054a4c0b65c5e11df47cc20da95ad6002e88aecff62bab06372
 
 azurite_port=${DEPOT_TEST_AZURITE_PORT:-10000}
-azurite_name=depot-test-azurite
+azurite_name=${DEPOT_TEST_AZURITE_NAME:-depot-test-azurite}
 azurite_image=mcr.microsoft.com/azure-storage/azurite:3.38.0@sha256:c26024d62bf4a5b88a40968afd217234c00e1fc9a4790dc6105d1ca7979f6eec
 azurite_account=devstoreaccount1
 azurite_key=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==

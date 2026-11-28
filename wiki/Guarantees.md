@@ -11,7 +11,7 @@ Every backend keeps these, and the conformance suite in `storetest` checks each 
 | **Ranges** | `GetRange(name, offset, length)`: a negative length reads to the end; the range is cut to the blob; an offset at or past the end gives an empty reader. A negative offset is an error. |
 | **List** | Calls fn for every blob whose name starts with the prefix (a plain string prefix), however many there are. Order unspecified. An error from fn stops List and is returned. |
 | **Context** | A canceled context stops every method with `context.Canceled`, also in the middle of a Put (nothing stored) or while reading a Get. |
-| **Concurrency** | A Store is safe for concurrent use. Concurrent Puts of one name leave one of them, complete. |
+| **Concurrency** | A Store is safe for concurrent use. Concurrent Puts of one name leave one of them, complete. Writes succeed while other calls delete the last blobs of the same folder (which file-based backends remove). |
 
 ## Where backends differ
 
