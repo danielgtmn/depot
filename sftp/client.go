@@ -31,6 +31,7 @@ type conn struct {
 	err     error // set once the connection is dead
 
 	posixRename bool
+	hardlink    bool
 	done        chan struct{}
 }
 
@@ -89,6 +90,7 @@ func newConn(client *ssh.Client) (*conn, error) {
 		w:           w,
 		pending:     map[uint32]chan response{},
 		posixRename: ext["posix-rename@openssh.com"] == "1",
+		hardlink:    ext["hardlink@openssh.com"] == "1",
 		done:        make(chan struct{}),
 	}
 	go c.dispatch(r)
@@ -315,6 +317,14 @@ func (c *conn) rename(ctx context.Context, oldPath, newPath string) error {
 func (c *conn) posixRenameTo(ctx context.Context, oldPath, newPath string) error {
 	return c.status(ctx, fxpExtended, func(e *encoder) {
 		e.str("posix-rename@openssh.com").str(oldPath).str(newPath)
+	})
+}
+
+// hardlinkTo makes newPath a hard link to oldPath (OpenSSH extension). Like
+// link(2) it fails if newPath exists.
+func (c *conn) hardlinkTo(ctx context.Context, oldPath, newPath string) error {
+	return c.status(ctx, fxpExtended, func(e *encoder) {
+		e.str("hardlink@openssh.com").str(oldPath).str(newPath)
 	})
 }
 
