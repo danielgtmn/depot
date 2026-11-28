@@ -58,6 +58,7 @@ func Run(t *testing.T, newStore func(t *testing.T) depot.Store) {
 		{"AtomicPut", testAtomicPut},
 		{"NotFound", testNotFound},
 		{"Delete", testDelete},
+		{"DeleteMany", testDeleteMany},
 		{"PutNew", testPutNew},
 		{"PutNewRace", testPutNewRace},
 		{"GetRange", testGetRange},

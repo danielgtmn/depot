@@ -5,7 +5,8 @@
 // It has its own small client on the standard library: Signature Version 4,
 // PUT, GET (with ranges), HEAD, DELETE and ListObjectsV2, multipart uploads
 // for large blobs, and retries with backoff on server errors and
-// throttling. It also implements depot.Presigner.
+// throttling. It also implements depot.Presigner, and depot.BatchDeleter
+// with DeleteObjects.
 //
 // Put sends blobs up to Config.PartSize in one request and larger ones as a
 // multipart upload, which becomes visible only when it completes, so both
@@ -135,6 +136,8 @@ type Store struct {
 var (
 	_ depot.Store     = (*Store)(nil)
 	_ depot.Presigner = (*Store)(nil)
+
+	_ depot.BatchDeleter = (*Store)(nil)
 )
 
 // New returns a store for the bucket. It does not contact the service;

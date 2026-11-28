@@ -62,6 +62,20 @@ if p, ok := store.(depot.Presigner); ok {
 ```
 
 For `PresignPut` with a ContentType, the uploader must send exactly that `Content-Type` header. Metadata cannot be presigned. Anyone holding the URL can use it until it expires, so treat it like a password.
+
+### Deleting many blobs
+
+`depot.DeleteMany(ctx, store, names)` deletes many blobs at once. The S3 store implements `depot.BatchDeleter` with `DeleteObjects`, 1000 names per request; other backends get one `Delete` per name. Missing names are not an error, and every name is checked before anything is deleted. If the service refuses some names (for example `AccessDenied`), the others are deleted and the error is an `*s3.DeleteError` that lists the refused names; deleting them again is safe.
+
+```go
+err := depot.DeleteMany(ctx, store, oldChunks)
+var de *s3.DeleteError
+if errors.As(err, &de) {
+	for _, f := range de.Failed {
+		log.Printf("not deleted: %s (%s)", f.Name, f.Code)
+	}
+}
+```
 ## sftp
 
 ```go
