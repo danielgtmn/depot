@@ -126,8 +126,9 @@ func TestRemoveTemp(t *testing.T) {
 	}
 	file("d/"+r+"tmp-fresh", time.Now())
 	// A symbolic link to the directory depot did not make: not followed.
+	// (Windows may not allow creating one.)
 	if err := os.Symlink(filepath.Join("d", r+"dir"), filepath.Join(dir, "link")); err != nil {
-		t.Fatal(err)
+		t.Logf("no symbolic link: %v", err)
 	}
 
 	n, err := s.RemoveTemp(context.Background(), time.Hour)
