@@ -4,14 +4,14 @@
 
 - **Go:** the version in `go.mod`.
 - **shellcheck** for `make lint`.
-- **Docker** for the SFTP test server in `make test-services`; **curl**.
+- **Docker** for the SFTP and Azurite test servers in `make test-services`; **curl**.
 
 ## Make targets
 
 | Target | What it does |
 |---|---|
-| `make test` | `go vet` and `go test -race`; the s3 and sftp suites skip |
-| `make test-services` | the same with MinIO and an SFTP server running: every backend runs the suite |
+| `make test` | `go vet` and `go test -race`; the s3, sftp and azblob suites skip |
+| `make test-services` | the same with MinIO, an SFTP server and Azurite running: every backend runs the suite |
 | `make fuzz` | every fuzz target for a minute (`FUZZTIME=5m` for longer) |
 | `make lint` | shellcheck, the commit message check's tests, actionlint |
 
@@ -23,9 +23,10 @@ CI runs `make test-services`, checks that `go.mod` is tidy, runs the tests on Wi
 - `FuzzPacket` feeds arbitrary server bytes to the SFTP packet reader and every response parser: no panics, no allocations beyond the limits.
 - `FuzzValidName` checks that every accepted name has the documented shape, and that every start of a valid name is a valid prefix.
 - The local backend's tests also check that no temporary file is left behind and that symbolic links do not lead out of the directory.
-- `scripts/test-services.sh start` starts the servers and prints the `DEPOT_TEST_*` variables the tests read (`eval "$(scripts/test-services.sh start)"`, then `go test ./s3/`). MinIO no longer publishes container images, so the script builds a pinned version from source once (about a minute) and runs it as a local process on port 19000; the cache is `~/.cache/depot-test`.
+- `scripts/test-services.sh start` starts the servers and prints the `DEPOT_TEST_*` variables the tests read (`eval "$(scripts/test-services.sh start)"`, then `go test ./s3/`). MinIO no longer publishes container images, so the script builds a pinned version from source once (about a minute) and runs it as a local process on port 19000; the cache is `~/.cache/depot-test`. Azurite (Microsoft's Azure Storage emulator) runs from its official image on port 10000, with its public development account and key.
 - `s3/sigv4_test.go` pins the signer with AWS's published examples (S3 header and query signing, and the generic SigV4 test suite). Never edit the expected values.
-- s3 unit tests use a fake server for retries, error mapping, the "error with status 200" of CompleteMultipartUpload, endless listings and oversized responses. `s3/fake_test.go` is a small in-memory S3 (objects, ETags, multipart uploads) with hooks to fail or drop single requests, for PutNew after a lost response and for parallel part uploads (parts in flight, a failed part, cancellation). `TestConformanceSequential` runs the suite with `Concurrency: 1` too. DeleteObjects tests cover batches of 1000, Content-MD5 and per-key errors.
+- `azblob/sharedkey_test.go` pins the Shared Key signer with the strings-to-sign from Microsoft's "Authorize with Shared Key" page, and with strings derived by hand from its rules. Microsoft publishes no signatures for a known key, so the HMAC itself is proven by the suite against Azurite, which checks every signature. The suite runs twice there: with the Shared Key and with a container SAS.
+- s3 unit tests use a fake server for retries, error mapping, the "error with status 200" of CompleteMultipartUpload, endless listings and oversized responses. `s3/fake_test.go` is a small in-memory S3 (objects, ETags, multipart uploads) with hooks to fail or drop single requests, for PutNew after a lost response and for parallel part uploads (parts in flight, a failed part, cancellation). `TestConformanceSequential` runs the suite with `Concurrency: 1` too. DeleteObjects tests cover batches of 1000, Content-MD5 and per-key errors. azblob's unit tests use a fake server for retries, error mapping, block uploads, PutNew after a lost response, listings and SAS tokens.
 - The examples in `example_test.go` are shown on pkg.go.dev and run as tests.
 
 ## Releases
@@ -48,6 +49,16 @@ DEPOT_LIVE_S3_BUCKET=… DEPOT_LIVE_S3_ACCESS_KEY=… DEPOT_LIVE_S3_SECRET_KEY=�
 go test -tags live -run Live -v ./s3/
 ```
 
+For Azure, the container must exist:
+
+```sh
+DEPOT_LIVE_AZURE_ACCOUNT=… DEPOT_LIVE_AZURE_CONTAINER=… DEPOT_LIVE_AZURE_KEY=… \
+go test -tags live -run Live -v ./azblob/
+```
+
+`DEPOT_LIVE_AZURE_SAS` instead of `_KEY` tests a SAS token.
+
+
 For an SFTP server, set `DEPOT_LIVE_SFTP_ADDR`, `_USER`, `_PASSWORD` (or `_KEY`, a key file), `_HOSTKEY` and `_ROOT` (see `sftp/live_test.go`) and run `go test -tags live -run Live -v ./sftp/`. `TestLiveServer` logs which extensions the server offers; `TestLiveConformanceWithoutHardlink` shows whether its plain rename is safe for PutNew.
 
-Run them before relying on a new provider, and after changes to the S3 or SFTP client.
+Run them before relying on a new provider, and after changes to the S3, SFTP or Azure client.

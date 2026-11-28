@@ -1,6 +1,6 @@
 // Package depot stores named blobs behind one small interface, with
 // backends for S3 and S3-compatible object storage (package s3), SFTP
-// servers (package sftp) and a local
+// servers (package sftp), Azure Blob Storage (package azblob) and a local
 // directory (package local).
 //
 // depot is a transport layer only: it moves bytes to and from a name. What
@@ -98,14 +98,14 @@ type Info struct {
 	Size    int64
 	ModTime time.Time
 	// ContentType is the type given to Put, where the backend keeps it
-	// (s3). Empty otherwise, and always empty in List results.
+	// (s3, azblob). Empty otherwise, and always empty in List results.
 	ContentType string
-	// ETag is the backend's version tag, where it has one (s3), without
+	// ETag is the backend's version tag, where it has one (s3, azblob), without
 	// quotes. It changes when the content changes; it is not necessarily a
 	// hash of the content.
 	ETag string
-	// Metadata is the map given to Put, where the backend keeps it (s3),
-	// with keys in lower case. Only Stat fills it, not List.
+	// Metadata is the map given to Put, where the backend keeps it (s3,
+	// azblob), with keys in lower case. Only Stat fills it, not List.
 	Metadata map[string]string
 }
 
@@ -125,7 +125,8 @@ type PutOptions struct {
 
 // Presigner is implemented by backends that can hand out URLs which let
 // someone without credentials read or write one blob for a limited time
-// (s3). Find it with a type assertion:
+// (s3; azblob, which needs a Shared Key for it). Find it with a type
+// assertion:
 //
 //	if p, ok := store.(depot.Presigner); ok { … }
 type Presigner interface {

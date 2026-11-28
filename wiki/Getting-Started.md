@@ -18,7 +18,7 @@ var store depot.Store
 store, err := local.New("/var/lib/myapp/blobs") // the directory must exist
 ```
 
-See [[Backends|Backends]] for S3 and SFTP.
+See [[Backends|Backends]] for S3, SFTP and Azure Blob Storage.
 
 ## Names
 

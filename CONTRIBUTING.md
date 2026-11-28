@@ -9,7 +9,7 @@ Thanks for helping. depot is small on purpose, so a short heads-up before larger
 
 ## Setting up
 
-You need Go (the version in `go.mod`). For `make lint`, shellcheck. For the tests against MinIO and an SFTP server, Docker.
+You need Go (the version in `go.mod`). For `make lint`, shellcheck. For the tests against MinIO, an SFTP server and Azurite, Docker.
 
 ```sh
 make test

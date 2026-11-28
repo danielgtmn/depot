@@ -7,8 +7,8 @@ a workflow: edit it there. The package docs are shown on pkg.go.dev.
 ## What this is
 
 depot stores named blobs behind one small interface (`depot.Store`), with
-backends for a local directory, S3 and S3-compatible object storage, and
-SFTP servers. It is a transport layer, nothing more. Its first
+backends for a local directory, S3 and S3-compatible object storage, SFTP
+servers and Azure Blob Storage. It is a transport layer, nothing more. Its first
 user is [ownpanel](https://github.com/danielgtmn/ownpanel) (`internal/backup`),
 for offsite backups; the backup format, encryption, dedup and retention
 live there, not here.
@@ -23,11 +23,13 @@ local/                 the local backend (os.Root, temp file + rename/link)
 s3/                    the S3 backend: own SigV4 signer, client with retries, multipart
 sftp/                  the SFTP backend: own SFTP v3 client (packet.go parsers, client.go
                        pipelining) on golang.org/x/crypto/ssh
+azblob/                the Azure Blob Storage backend: own Shared Key signer and SAS, client
+                       with retries, block uploads
 storetest/             the conformance suite every backend runs
 *_test.go              tests, FuzzValidName, examples (shown on pkg.go.dev)
 wiki/                  documentation (synced to the GitHub wiki)
 scripts/               commit-type.sh (Conventional Commits check) and its test,
-                       test-services.sh (MinIO and an SFTP server for the tests)
+                       test-services.sh (MinIO, an SFTP server and Azurite for the tests)
 ```
 
 ## Rules that are easy to break
@@ -49,6 +51,8 @@ scripts/               commit-type.sh (Conventional Commits check) and its test,
   fails on anything else. No `pkg/sftp`, no AWS SDK; ask before adding one.
 - **The SigV4 test vectors are AWS's.** `s3/sigv4_test.go` pins the
   signer with AWS's published examples; never edit the expected values.
+  `azblob/sharedkey_test.go` pins the Shared Key signer the same way with
+  Microsoft's documented strings-to-sign.
 - **Untrusted input has limits.** Server responses (XML, SFTP packets) are
   read with size limits; the parsers are fuzzed.
 - **Out of scope:** encryption, backup formats, scheduling, permissions,
@@ -60,10 +64,10 @@ scripts/               commit-type.sh (Conventional Commits check) and its test,
 
 ```sh
 make test            # go vet + go test -race (s3/sftp suites skip)
-make test-services   # the same with MinIO and an SFTP server (what CI runs)
+make test-services   # the same with MinIO, an SFTP server and Azurite (what CI runs)
 make fuzz            # every fuzz target for a minute (FUZZTIME=5m)
 make lint            # shellcheck, script tests, actionlint
-go test -tags live -run Live ./s3/ ./sftp/   # real providers, DEPOT_LIVE_* env
+go test -tags live -run Live ./s3/ ./sftp/ ./azblob/   # real providers, DEPOT_LIVE_* env
 ```
 
 ## Done means tested
