@@ -20,10 +20,12 @@ depot.go               Store, Info, PutOptions, Presigner, the errors
 name.go                ValidName, ValidPrefix, CheckPutOptions: the shared rules
 internal/blobio/       Exact (size check), WithContext, Range: reader helpers
 local/                 the local backend (os.Root, temp file + rename/link)
+s3/                    the S3 backend: own SigV4 signer, client with retries, multipart
 storetest/             the conformance suite every backend runs
 *_test.go              tests, FuzzValidName, examples (shown on pkg.go.dev)
 wiki/                  documentation (synced to the GitHub wiki)
-scripts/               commit-type.sh (Conventional Commits check) and its test
+scripts/               commit-type.sh (Conventional Commits check) and its test,
+                       test-services.sh (MinIO and an SFTP server for the tests)
 ```
 
 ## Rules that are easy to break
@@ -43,6 +45,8 @@ scripts/               commit-type.sh (Conventional Commits check) and its test
   keys, passwords or signed URLs.
 - **Dependencies: the standard library and `golang.org/x/crypto` only.** CI
   fails on anything else. No `pkg/sftp`, no AWS SDK; ask before adding one.
+- **The SigV4 test vectors are AWS's.** `s3/sigv4_test.go` pins the
+  signer with AWS's published examples; never edit the expected values.
 - **Untrusted input has limits.** Server responses (XML, SFTP packets) are
   read with size limits; the parsers are fuzzed.
 - **Out of scope:** encryption, backup formats, scheduling, permissions,
@@ -53,9 +57,11 @@ scripts/               commit-type.sh (Conventional Commits check) and its test
 ## Commands
 
 ```sh
-make test   # go vet + go test -race
-make fuzz   # every fuzz target for a minute (FUZZTIME=5m)
-make lint   # shellcheck, script tests, actionlint
+make test            # go vet + go test -race (s3/sftp suites skip)
+make test-services   # the same with MinIO and an SFTP server (what CI runs)
+make fuzz            # every fuzz target for a minute (FUZZTIME=5m)
+make lint            # shellcheck, script tests, actionlint
+go test -tags live -run Live ./s3/   # against a real provider, DEPOT_LIVE_S3_* env
 ```
 
 ## Done means tested

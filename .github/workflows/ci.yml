@@ -62,7 +62,7 @@ jobs:
           fi
           has() { grep -qE "$1" <<<"$files" && echo true || echo false; }
           {
-            echo "go=$(has '(\.go$|^go\.(mod|sum)$)')"
+            echo "go=$(has '(\.go$|^go\.(mod|sum)$|^Makefile$|^scripts/test-services\.sh$)')"
             echo "lint=$(has '(\.sh$|^\.github/workflows/)')"
           } | tee -a "$GITHUB_OUTPUT"
 
@@ -70,7 +70,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -89,8 +89,15 @@ jobs:
           fi
       - name: Vet
         run: go vet ./...
+      - name: Cache the MinIO build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/depot-test/minio-*
+          key: minio-${{ runner.os }}-${{ hashFiles('scripts/test-services.sh') }}
       - name: Test
-        run: go test -race -count=1 ./...
+        # With MinIO and an SFTP server, so the s3 and sftp backends run
+        # the conformance suite too (they skip without the servers).
+        run: make test-services
       - name: Fuzz
         # A short run of every fuzz target on every change. Inputs that once
         # failed belong in testdata/fuzz/, where the test step above replays
