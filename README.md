@@ -1,3 +1,9 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/depot-logo-light.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/depot-logo-dark.svg">
+  <img src="docs/images/depot-logo-dark.svg" alt="depot" height="56">
+</picture>
+
 # depot
 
 Stores named blobs for your Go app, anywhere, behind one small interface:
