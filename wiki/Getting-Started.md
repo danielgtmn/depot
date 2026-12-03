@@ -1,8 +1,10 @@
 # Getting started
 
 ```sh
-go get github.com/danielgtmn/depot@latest
+go get github.com/ownlabs-dev/depot@latest
 ```
+
+The module moved from `github.com/danielgtmn/depot` to `github.com/ownlabs-dev/depot`. Versions up to v0.2.0 stay available under the old path; from v0.3.0 on, require the new one and change the imports. The code is the same.
 
 ## Open a store
 
@@ -10,8 +12,8 @@ Each backend has its own package and config. Write the rest of the app against `
 
 ```go
 import (
-	"github.com/danielgtmn/depot"
-	"github.com/danielgtmn/depot/local"
+	"github.com/ownlabs-dev/depot"
+	"github.com/ownlabs-dev/depot/local"
 )
 
 var store depot.Store

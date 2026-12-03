@@ -47,8 +47,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/danielgtmn/depot"
-	"github.com/danielgtmn/depot/internal/blobio"
+	"github.com/ownlabs-dev/depot"
+	"github.com/ownlabs-dev/depot/internal/blobio"
 )
 
 // Config says where and how to connect. Password, PrivateKey and

@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/danielgtmn/depot"
+	"github.com/ownlabs-dev/depot"
 )
 
 // failOnce makes the first request of kind fail with a server error, or

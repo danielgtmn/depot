@@ -2,15 +2,15 @@
 type: Test Suite
 title: storetest conformance suite
 description: An importable package with 25 named subtests that every backend runs; a backend is done only when it passes all of them.
-resource: https://github.com/danielgtmn/depot/tree/main/storetest
+resource: https://github.com/ownlabs-dev/depot/tree/main/storetest
 tags: [testing, contract]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T20:19:05Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T12:00:00Z }
 sources:
   - id: storetest-go
     resource: /storetest/storetest.go
     title: storetest/storetest.go
   - id: commit-storetest
-    resource: https://github.com/danielgtmn/depot/commit/0c3f6c5
+    resource: https://github.com/ownlabs-dev/depot/commit/0c3f6c5
     title: "test: add the storetest conformance suite"
   - id: agents
     resource: /AGENTS.md

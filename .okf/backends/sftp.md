@@ -2,19 +2,19 @@
 type: Storage Backend
 title: sftp
 description: Any SFTP server through depot's own SFTP v3 client on golang.org/x/crypto/ssh, with mandatory host-key checks.
-resource: https://github.com/danielgtmn/depot/tree/main/sftp
+resource: https://github.com/ownlabs-dev/depot/tree/main/sftp
 tags: [backend, sftp, ssh]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T20:19:05Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T12:00:00Z }
 sources:
   - id: commit-sftp
-    resource: https://github.com/danielgtmn/depot/commit/55dd6e9
+    resource: https://github.com/ownlabs-dev/depot/commit/55dd6e9
     title: "feat(sftp): add the SFTP backend"
   - id: wiki-backends
     resource: /wiki/Backends.md
     title: wiki/Backends.md
     author: human:danielgtmn
   - id: commit-root
-    resource: https://github.com/danielgtmn/depot/commit/6c46618
+    resource: https://github.com/ownlabs-dev/depot/commit/6c46618
     title: "fix(sftp): reject a Root longer than depot.MaxPrefixLength"
 ---
 

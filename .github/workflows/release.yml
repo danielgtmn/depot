@@ -1,5 +1,5 @@
 # Releases depot. A Go module is released by its git tag: once v1.2.3 is
-# pushed, `go get github.com/danielgtmn/depot@v1.2.3` works. There are no
+# pushed, `go get github.com/ownlabs-dev/depot@v1.2.3` works. There are no
 # archives to build and nothing to upload; the Go module proxy fetches the
 # tagged commit on first use and keeps it for good, so a published version
 # can never be changed or deleted (only retracted in go.mod).
@@ -13,7 +13,7 @@
 # commits releases nothing.
 #
 # Between releases, apps can use main directly:
-# `go get github.com/danielgtmn/depot@main` (a pseudo-version).
+# `go get github.com/ownlabs-dev/depot@main` (a pseudo-version).
 #
 # If the release job fails after the tag was pushed, use "Re-run failed
 # jobs": re-running the tag job finds the tag already there.

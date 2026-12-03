@@ -14,7 +14,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/danielgtmn/depot"
+	"github.com/ownlabs-dev/depot"
 )
 
 // putBlocks uploads first and the rest of r as blocks, then commits them

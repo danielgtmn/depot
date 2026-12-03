@@ -19,8 +19,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/danielgtmn/depot"
-	"github.com/danielgtmn/depot/storetest"
+	"github.com/ownlabs-dev/depot"
+	"github.com/ownlabs-dev/depot/storetest"
 )
 
 // envConfig returns the test server from DEPOT_TEST_AZURE_* (set by

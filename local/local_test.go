@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/danielgtmn/depot"
-	"github.com/danielgtmn/depot/local"
-	"github.com/danielgtmn/depot/storetest"
+	"github.com/ownlabs-dev/depot"
+	"github.com/ownlabs-dev/depot/local"
+	"github.com/ownlabs-dev/depot/storetest"
 )
 
 func newStore(t *testing.T) (*local.Store, string) {

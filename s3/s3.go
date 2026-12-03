@@ -35,8 +35,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/danielgtmn/depot"
-	"github.com/danielgtmn/depot/internal/blobio"
+	"github.com/ownlabs-dev/depot"
+	"github.com/ownlabs-dev/depot/internal/blobio"
 )
 
 // Part sizes for multipart uploads. S3 needs at least 5 MiB per part

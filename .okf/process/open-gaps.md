@@ -4,14 +4,14 @@ title: Open gaps
 description: "What depot has not yet verified or built as of v0.2.0: real-provider tests, PutNew locks on untested providers, use in ownpanel."
 tags: [status, testing]
 status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T20:19:05Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T12:00:00Z }
 stale_after: 2027-02-28
 sources:
   - id: issue5
-    resource: https://github.com/danielgtmn/depot/issues/5
+    resource: https://github.com/ownlabs-dev/depot/issues/5
     title: "#5 Run the live tests against hosted providers"
   - id: issue13
-    resource: https://github.com/danielgtmn/depot/issues/13
+    resource: https://github.com/ownlabs-dev/depot/issues/13
     title: "#13 Check and document Google Cloud Storage through the s3 backend"
   - id: notes
     resource: "maintainer project notes (Hindsight memory, as of 2026-11-28); not published"

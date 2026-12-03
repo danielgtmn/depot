@@ -34,8 +34,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/danielgtmn/depot"
-	"github.com/danielgtmn/depot/internal/blobio"
+	"github.com/ownlabs-dev/depot"
+	"github.com/ownlabs-dev/depot/internal/blobio"
 )
 
 // Store is a depot.Store in a local directory.

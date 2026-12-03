@@ -3,13 +3,13 @@ type: Decision
 title: Release by hand from main
 description: Releases are tagged by a manually triggered workflow on main; the earlier release branch was dropped.
 tags: [decision, release, ci]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T20:19:05Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T12:00:00Z }
 sources:
   - id: commit-release
-    resource: https://github.com/danielgtmn/depot/commit/ec1d230
+    resource: https://github.com/ownlabs-dev/depot/commit/ec1d230
     title: "ci: release by hand from main instead of a release branch"
   - id: pr4
-    resource: https://github.com/danielgtmn/depot/pull/4
+    resource: https://github.com/ownlabs-dev/depot/pull/4
     title: "PR #4"
   - id: agents
     resource: /AGENTS.md
