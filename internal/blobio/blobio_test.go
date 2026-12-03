@@ -8,7 +8,7 @@ import (
 	"testing"
 	"testing/iotest"
 
-	"github.com/danielgtmn/depot"
+	"github.com/ownlabs-dev/depot"
 )
 
 func TestExact(t *testing.T) {

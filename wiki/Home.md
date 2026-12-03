@@ -17,4 +17,4 @@ It is meant for any app that keeps files somewhere: backups, exports, uploads. F
 - [[Security|Security]]: names, credentials, what is up to you
 - [[Development|Development]]: build, test, release
 
-API reference with examples: [pkg.go.dev](https://pkg.go.dev/github.com/danielgtmn/depot). The source is at <https://github.com/danielgtmn/depot>.
+API reference with examples: [pkg.go.dev](https://pkg.go.dev/github.com/ownlabs-dev/depot). The source is at <https://github.com/ownlabs-dev/depot>.

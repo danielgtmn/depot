@@ -2,15 +2,15 @@
 type: Go Interface
 title: depot.Store
 description: The single interface with Put, PutNew, Get, GetRange, Stat, List and Delete that every backend implements.
-resource: https://github.com/danielgtmn/depot/blob/main/depot.go
+resource: https://github.com/ownlabs-dev/depot/blob/main/depot.go
 tags: [api, core]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T20:19:05Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T12:00:00Z }
 sources:
   - id: depot-go
     resource: /depot.go
     title: depot.go
   - id: c-store
-    resource: https://github.com/danielgtmn/depot/commit/6cef3ba
+    resource: https://github.com/ownlabs-dev/depot/commit/6cef3ba
     title: "feat: add the Store interface, name rules and errors"
 ---
 

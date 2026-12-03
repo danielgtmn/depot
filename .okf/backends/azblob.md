@@ -2,9 +2,9 @@
 type: Storage Backend
 title: azblob
 description: Azure Blob Storage through depot's own client with a Shared Key signer and SAS support; added in v0.2.0.
-resource: https://github.com/danielgtmn/depot/tree/main/azblob
+resource: https://github.com/ownlabs-dev/depot/tree/main/azblob
 tags: [backend, azure, cloud]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T20:19:05Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T12:00:00Z }
 sources:
   - id: wiki-backends
     resource: /wiki/Backends.md

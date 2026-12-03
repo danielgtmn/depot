@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/danielgtmn/depot"
+	"github.com/ownlabs-dev/depot"
 )
 
 // testDeleteMany checks depot.DeleteMany, which uses the store's

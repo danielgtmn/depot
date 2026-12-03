@@ -28,7 +28,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/danielgtmn/depot"
+	"github.com/ownlabs-dev/depot"
 )
 
 // LargeSize is the size of the blob in the large-object tests: above the

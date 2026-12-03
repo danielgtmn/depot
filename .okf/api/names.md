@@ -2,9 +2,9 @@
 type: Validation Rule
 title: Name and PutOptions rules
 description: The strict, shared rules for blob names, list prefixes and PutOptions that every method checks before any I/O.
-resource: https://github.com/danielgtmn/depot/blob/main/name.go
+resource: https://github.com/ownlabs-dev/depot/blob/main/name.go
 tags: [api, validation, security]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T20:19:05Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T12:00:00Z }
 sources:
   - id: name-go
     resource: /name.go

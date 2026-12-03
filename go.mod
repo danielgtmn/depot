@@ -1,4 +1,4 @@
-module github.com/danielgtmn/depot
+module github.com/ownlabs-dev/depot
 
 go 1.26.0
 

@@ -14,8 +14,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/danielgtmn/depot"
-	"github.com/danielgtmn/depot/internal/blobio"
+	"github.com/ownlabs-dev/depot"
+	"github.com/ownlabs-dev/depot/internal/blobio"
 )
 
 // multipart uploads first and the rest of r as a multipart upload. Nothing

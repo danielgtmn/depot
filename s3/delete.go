@@ -11,7 +11,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/danielgtmn/depot"
+	"github.com/ownlabs-dev/depot"
 )
 
 // maxDeleteBatch is the most keys S3's DeleteObjects takes per request.

@@ -16,8 +16,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"github.com/danielgtmn/depot"
-	"github.com/danielgtmn/depot/storetest"
+	"github.com/ownlabs-dev/depot"
+	"github.com/ownlabs-dev/depot/storetest"
 )
 
 // testConfig reads the SFTP server from the environment, as printed by

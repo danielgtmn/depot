@@ -43,8 +43,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/danielgtmn/depot"
-	"github.com/danielgtmn/depot/internal/blobio"
+	"github.com/ownlabs-dev/depot"
+	"github.com/ownlabs-dev/depot/internal/blobio"
 )
 
 // APIVersion is the Blob service version sent as x-ms-version with every

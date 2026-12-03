@@ -2,9 +2,9 @@
 type: Storage Backend
 title: local
 description: Stores blobs as plain files below an existing directory, confined with os.Root, written via temp file + rename.
-resource: https://github.com/danielgtmn/depot/tree/main/local
+resource: https://github.com/ownlabs-dev/depot/tree/main/local
 tags: [backend, filesystem]
-generated: { by: claude-code/claude-opus-5-5, at: 2026-11-28T20:19:05Z }
+generated: { by: claude-code/claude-opus-5-5, at: 2026-12-03T12:00:00Z }
 sources:
   - id: local-go
     resource: /local/local.go
@@ -14,7 +14,7 @@ sources:
     title: wiki/Backends.md
     author: human:danielgtmn
   - id: pr25
-    resource: https://github.com/danielgtmn/depot/pull/25
+    resource: https://github.com/ownlabs-dev/depot/pull/25
     title: "PR #25: fix(local): retry on concurrent folder deletion"
 ---
 

@@ -19,8 +19,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/danielgtmn/depot"
-	"github.com/danielgtmn/depot/storetest"
+	"github.com/ownlabs-dev/depot"
+	"github.com/ownlabs-dev/depot/storetest"
 )
 
 func liveConfig(t *testing.T) Config {

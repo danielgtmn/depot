@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/danielgtmn/depot"
+	"github.com/ownlabs-dev/depot"
 )
 
 // Exact returns a reader that delivers the bytes of r and then io.EOF, but

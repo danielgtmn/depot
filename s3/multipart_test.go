@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/danielgtmn/depot"
+	"github.com/ownlabs-dev/depot"
 )
 
 // countingReader counts the bytes read from it.

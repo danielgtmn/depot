@@ -1,3 +1,9 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/depot-logo-light.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/images/depot-logo-dark.svg">
+  <img src="docs/images/depot-logo-dark.svg" alt="depot" height="56">
+</picture>
+
 # depot
 
 Stores named blobs for your Go app, anywhere, behind one small interface:
@@ -49,12 +55,14 @@ Encryption, backup formats, scheduling, permissions and upload checks
 ## Install
 
 ```sh
-go get github.com/danielgtmn/depot@latest
+go get github.com/ownlabs-dev/depot@latest
 ```
+
+The module moved from `github.com/danielgtmn/depot` to `github.com/ownlabs-dev/depot`. Versions up to v0.2.0 stay available under the old path; from v0.3.0 on, require the new one and change the imports. The code is the same.
 
 ## Documentation
 
-The [wiki](https://github.com/danielgtmn/depot/wiki): getting started, backends, guarantees, security. The API with examples is on [pkg.go.dev](https://pkg.go.dev/github.com/danielgtmn/depot).
+The [wiki](https://github.com/ownlabs-dev/depot/wiki): getting started, backends, guarantees, security. The API with examples is on [pkg.go.dev](https://pkg.go.dev/github.com/ownlabs-dev/depot).
 
 ## Development
 

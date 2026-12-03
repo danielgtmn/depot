@@ -4,7 +4,7 @@ okf_version: "0.2"
 
 # depot knowledge bundle
 
-Knowledge about depot (`github.com/danielgtmn/depot`): a Go library that stores named blobs behind one `depot.Store` interface. Built from the code, `wiki/`, AGENTS.md and the git history (as of v0.2.0).
+Knowledge about depot (`github.com/ownlabs-dev/depot`): a Go library that stores named blobs behind one `depot.Store` interface. Built from the code, `wiki/`, AGENTS.md and the git history (as of v0.2.0).
 
 * [Overview](overview.md) - What depot is, what it is not, and how the repository is laid out
 
